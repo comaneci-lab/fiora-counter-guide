@@ -1,4 +1,4 @@
-const DATA_DRAGON_ROOT = 'https://ddragon.leagueoflegends.com';
+const DATA_DRAGON_ROOT = window.FIORA_DATA_DRAGON_ROOT || 'https://ddragon.leagueoflegends.com';
 const FIORA_ID = 'Fiora';
 const SKILL_KEYS = ['Q', 'W', 'E', 'R'];
 const SHARD_ROWS = [
@@ -60,6 +60,14 @@ const FIELDS = [
   ['micro6', 'Lv6']
 ];
 const MATCHUP_RATING_OPTIONS = ['有利', 'やや有利', '五分', 'やや不利', '不利'];
+const RIOT_TAG_LABELS = {
+  Fighter: 'ファイター',
+  Mage: 'メイジ',
+  Assassin: 'アサシン',
+  Tank: 'タンク',
+  Support: 'サポート',
+  Marksman: 'マークスマン'
+};
 const ITEM_FILTERS = [
   { id: 'all', label: 'すべて' },
   { id: 'fighter', label: 'ファイター', tags: ['AttackSpeed', 'LifeSteal', 'OnHit', 'Damage'] },
@@ -74,6 +82,9 @@ const ITEM_FILTERS = [
 
 const championList = document.querySelector('#champion-list');
 const searchInput = document.querySelector('#champion-search');
+const championSort = document.querySelector('#champion-sort');
+const championTagFilter = document.querySelector('#champion-tag-filter');
+const hideGenericButton = document.querySelector('#hide-generic');
 const detail = document.querySelector('#matchup-detail');
 const championSelect = document.querySelector('#form-champion');
 const summonerSpellPicker = document.querySelector('#summoner-spell-picker');
@@ -91,6 +102,7 @@ const loadError = document.querySelector('#load-error');
 const championCount = document.querySelector('#champion-count');
 const pickerResultCount = document.querySelector('#picker-result-count');
 let champions = [];
+let championTags = [];
 let selectedChampionId = '';
 let selectedCategoryId = '';
 let patchVersion = '';
@@ -100,6 +112,8 @@ let referenceDataPromise = null;
 let guideDataLoaded = false;
 let editorInitialized = false;
 let userHasEditedForm = false;
+let editingGenericId = '';
+let editingGenericTags = [];
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (character) => ({
@@ -138,20 +152,77 @@ function summonerSpellImage(spell) {
 function dataDragonImageError(image) {
   const label = image.dataset.imageLabel || image.alt || 'Data Dragon画像';
   loadError.hidden = false;
-  loadError.textContent = `${label}の画像を読み込めませんでした。Data Dragonへの接続と画像ファイルを確認してください。`;
+  loadError.textContent = window.FIORA_DATA_DRAGON_ROOT
+    ? `${label}の画像を読み込めませんでした。ローカルデータを更新し、アプリを再起動してください。`
+    : `${label}の画像を読み込めませんでした。Data Dragonへの接続と画像ファイルを確認してください。`;
 }
 
 function visibleChampions() {
   const query = searchInput.value.trim().toLocaleLowerCase('ja');
+  const selectedTag = championTagFilter.value;
   const enemies = followState && Array.isArray(followState.enemies) ? followState.enemies : [];
   const enemyIds = enemies.length ? new Set(enemies.map((enemy) => enemy.id)) : null;
   return champions.filter((champion) => {
     const guide = matchups[champion.id];
     if (enemyIds ? !enemyIds.has(champion.id) : !hasCounterGuide(guide)) return false;
+    if (selectedTag && !champion.tags.includes(selectedTag)) return false;
     return champion.name.toLocaleLowerCase('ja').includes(query)
       || champion.id.toLocaleLowerCase('en').includes(query)
       || champion.title.toLocaleLowerCase('ja').includes(query);
   });
+}
+
+function renderChampionTagOptions() {
+  championTags = Array.from(new Set(champions.flatMap((champion) => champion.tags)))
+    .sort((a, b) => (RIOT_TAG_LABELS[a] || a).localeCompare(RIOT_TAG_LABELS[b] || b, 'ja'));
+  championTagFilter.innerHTML = '<option value="">すべて</option>' + championTags.map((tag) =>
+    `<option value="${escapeHtml(tag)}">${escapeHtml(RIOT_TAG_LABELS[tag] || tag)}</option>`
+  ).join('');
+  if (categoryCheckboxes) {
+    categoryCheckboxes.innerHTML = championTags.length
+      ? championTags.map((tag) => `
+        <label class="category-checkbox">
+          <input type="checkbox" name="genericTag" value="${escapeHtml(tag)}">
+          <span>${escapeHtml(RIOT_TAG_LABELS[tag] || tag)}</span>
+        </label>
+      `).join('')
+      : '<span class="category-loading">Riotタグを読み込めません。</span>';
+  }
+  updateGenericNamePreview([]);
+}
+
+function normalizeRiotTags(tagIds) {
+  const allowed = championTags.length ? championTags : Object.keys(RIOT_TAG_LABELS);
+  const selected = new Set(Array.isArray(tagIds) ? tagIds : []);
+  return allowed.filter((tag) => selected.has(tag));
+}
+
+function genericRiotTagsFromGuide(guide, id) {
+  if (guide && Array.isArray(guide.riotTags)) {
+    const assignedTags = normalizeRiotTags(guide.riotTags);
+    if (assignedTags.length) return assignedTags;
+  }
+  const legacyCategories = new Set(genericCategoryIdsFromGuide(guide, id));
+  return normalizeRiotTags(championTags.filter((tag) => legacyCategories.has(tag.toLowerCase())));
+}
+
+function genericRiotTagId(tagIds) {
+  const slug = normalizeRiotTags(tagIds).map((tag) => tag.toLowerCase()).sort().join('-');
+  return slug ? `riot-${slug}` : '';
+}
+
+function genericRiotTagName(tagIds) {
+  return normalizeRiotTags(tagIds).map((tag) => RIOT_TAG_LABELS[tag] || tag).join('');
+}
+
+function selectedGenericTagIds() {
+  return Array.from(categoryCheckboxes.querySelectorAll('input[name="genericTag"]:checked'))
+    .map((input) => input.value);
+}
+
+function updateGenericNamePreview(tagIds) {
+  if (!genericNamePreview) return;
+  genericNamePreview.textContent = genericRiotTagName(tagIds || selectedGenericTagIds()) || 'タグを選択してください';
 }
 
 function visibleGenericCategories() {
@@ -173,10 +244,6 @@ function genericCategoryIdsFromGuide(guide, id) {
   return normalizeGenericCategoryIds(Array.isArray(assigned) ? assigned : String(id || '').split('-'));
 }
 
-function genericCategoryId(categoryIds) {
-  return normalizeGenericCategoryIds(categoryIds).join('-');
-}
-
 function genericCategoryName(categoryIds) {
   const selectedIds = new Set(normalizeGenericCategoryIds(categoryIds));
   return categories.filter((category) => selectedIds.has(category.id))
@@ -187,23 +254,17 @@ function genericCategoryName(categoryIds) {
 function registeredGenericChampions() {
   return Object.entries(matchups).map(([id, guide]) => {
     const categoryIds = genericCategoryIdsFromGuide(guide, id);
+    const riotTags = genericRiotTagsFromGuide(guide, id);
+    const usesRiotTags = Boolean(guide && Array.isArray(guide.riotTags) && riotTags.length);
     return {
       id,
-      name: genericCategoryName(categoryIds),
+      name: usesRiotTags ? genericRiotTagName(riotTags) : genericCategoryName(categoryIds),
       categoryIds,
+      riotTags,
+      usesRiotTags,
       guide
     };
   }).filter((profile) => profile.name && hasCounterGuide(profile.guide));
-}
-
-function selectedGenericCategoryIds() {
-  return Array.from(categoryCheckboxes.querySelectorAll('input[name="genericCategory"]:checked'))
-    .map((input) => input.value);
-}
-
-function updateGenericNamePreview(categoryIds) {
-  if (!genericNamePreview) return;
-  genericNamePreview.textContent = genericCategoryName(categoryIds || selectedGenericCategoryIds()) || 'カテゴリを選択してください';
 }
 
 function hasCounterGuide(guide) {
@@ -220,30 +281,48 @@ function hasCounterGuide(guide) {
 
 function renderChampionList() {
   const filtered = visibleChampions();
-  const genericCategories = visibleGenericCategories();
+  const genericCategories = hideGenericButton.getAttribute('aria-pressed') === 'true'
+    ? [] : visibleGenericCategories();
   pickerResultCount.textContent = `${filtered.length} · ${genericCategories.length}`;
   if (!filtered.length && !genericCategories.length) {
     championList.innerHTML = '<p class="no-results">該当するチャンピオン・汎用対面がありません。</p>';
     return;
   }
 
-  championList.innerHTML = `${filtered.map((champion) => `
+  const entries = [
+    ...filtered.map((champion) => ({ kind: 'champion', item: champion, guide: matchups[champion.id] })),
+    ...genericCategories.map((category) => ({ kind: 'generic', item: category, guide: category.guide }))
+  ];
+  const sortOrder = championSort.value;
+  entries.sort((a, b) => {
+    if (sortOrder !== 'name') {
+      const progressA = normalizeProgress(a.guide && a.guide.progress);
+      const progressB = normalizeProgress(b.guide && b.guide.progress);
+      if (progressA === null && progressB !== null) return 1;
+      if (progressB === null && progressA !== null) return -1;
+      if (progressA !== progressB) return (progressA - progressB) * (sortOrder === 'progress-asc' ? 1 : -1);
+    }
+    return a.item.name.localeCompare(b.item.name, 'ja')
+      || a.item.id.localeCompare(b.item.id, 'en')
+      || a.kind.localeCompare(b.kind, 'en');
+  });
+  championList.innerHTML = entries.map(({ kind, item, guide }) => kind === 'champion' ? `
     <button class="champion-option" type="button" role="option"
-      aria-selected="${champion.id === selectedChampionId}"
-      data-champion-id="${escapeHtml(champion.id)}">
-      <img src="${escapeHtml(championImage(champion))}" alt="" loading="lazy" data-image-label="${escapeHtml(champion.name)}">
-      <span class="option-name">${escapeHtml(champion.name)}</span>
-      ${renderOptionMeta(matchups[champion.id])}
+      aria-selected="${item.id === selectedChampionId}"
+      data-champion-id="${escapeHtml(item.id)}">
+      <img src="${escapeHtml(championImage(item))}" alt="" loading="lazy" data-image-label="${escapeHtml(item.name)}">
+      <span class="option-name">${escapeHtml(item.name)}</span>
+      ${renderOptionMeta(guide)}
     </button>
-  `).join('')}
-  ${genericCategories.map((category) => `
+  ` : `
     <button class="champion-option category-option" type="button" role="option"
-      aria-selected="${category.id === selectedCategoryId}"
-      data-category-id="${escapeHtml(category.id)}">
+      aria-selected="${item.id === selectedCategoryId}"
+      data-category-id="${escapeHtml(item.id)}">
       <span class="category-option-mark" aria-hidden="true">汎</span>
-      <span>${escapeHtml(category.name)} <small>汎用対面</small></span>
+      <span class="option-name">${escapeHtml(item.name)} <small>汎用対面</small></span>
+      ${renderOptionMeta(guide)}
     </button>
-  `).join('')}`;
+  `).join('');
 }
 
 function updateChampionCount() {
@@ -1002,10 +1081,14 @@ function renderGenericDetail(category) {
   const guideContent = guide
     ? `${renderGuide(guide)}<p class="updated-line">${formatUpdatedAt(guide)}</p>`
     : '<div class="guide-empty"><strong>汎用対策がありません</strong></div>';
-  const categoryLabels = category.categoryIds
-    .map((id) => categories.find((item) => item.id === id))
-    .filter(Boolean)
-    .map((item) => `<span class="category-tag">${escapeHtml(item.label)}</span>`)
+  const tagLabels = category.usesRiotTags
+    ? category.riotTags.map((tag) => RIOT_TAG_LABELS[tag] || tag)
+    : category.categoryIds
+      .map((id) => categories.find((item) => item.id === id))
+      .filter(Boolean)
+      .map((item) => item.label);
+  const labels = tagLabels
+    .map((label) => `<span class="category-tag">${escapeHtml(label)}</span>`)
     .join('');
   detail.innerHTML = `
     <div class="detail-header generic-detail-header">
@@ -1013,8 +1096,10 @@ function renderGenericDetail(category) {
       <div>
         <p class="generic-detail-label">汎用対面</p>
         <h3 class="detail-name">${escapeHtml(category.name)}</h3>
-        <div class="category-tags">${categoryLabels}</div>
+        <div class="category-tags">${labels}</div>
+        ${renderMatchupRatings(guide)}
       </div>
+      ${form ? '<button class="edit-matchup edit-generic" type="button">この汎用対面を編集</button>' : ''}
     </div>
     <div class="guide-content">${guideContent}</div>
   `;
@@ -1039,20 +1124,6 @@ function setSelectedCategory(id) {
   renderGenericDetail(category);
 }
 
-function renderCategoryOptions() {
-  if (categoryCheckboxes) {
-    categoryCheckboxes.innerHTML = categories.length
-      ? categories.map((category) => `
-        <label class="category-checkbox">
-          <input type="checkbox" name="genericCategory" value="${escapeHtml(category.id)}">
-          <span>${escapeHtml(category.label)}</span>
-        </label>
-      `).join('')
-      : '<span class="category-loading">カテゴリを読み込めません。</span>';
-  }
-  updateGenericNamePreview([]);
-}
-
 function updateEditorMode() {
   if (!form) return;
   const isMatchup = editorMode.value === 'matchup';
@@ -1062,7 +1133,7 @@ function updateEditorMode() {
   championSelect.required = isMatchup;
 }
 
-function setFormValues(guide, mode, targetId, selectedGenericCategories) {
+function setFormValues(guide, mode, targetId, selectedGenericTags) {
   const selectedMode = mode || editorMode.value;
   editorMode.value = selectedMode;
   updateEditorMode();
@@ -1076,13 +1147,13 @@ function setFormValues(guide, mode, targetId, selectedGenericCategories) {
     guide && MATCHUP_RATING_OPTIONS.includes(guide.laneRating) ? guide.laneRating : '';
   const progress = guide ? normalizeProgress(guide.progress) : null;
   form.elements.namedItem('progress').value = progress === null ? '' : String(progress);
-  const genericCategoryIds = selectedMode === 'category'
-    ? selectedGenericCategories || genericCategoryIdsFromGuide(guide, targetId)
+  const genericTags = selectedMode === 'category'
+    ? selectedGenericTags || genericRiotTagsFromGuide(guide, targetId)
     : [];
-  for (const input of categoryCheckboxes.querySelectorAll('input[name="genericCategory"]')) {
-    input.checked = genericCategoryIds.includes(input.value);
+  for (const input of categoryCheckboxes.querySelectorAll('input[name="genericTag"]')) {
+    input.checked = genericTags.includes(input.value);
   }
-  updateGenericNamePreview(genericCategoryIds);
+  updateGenericNamePreview(genericTags);
   renderRuneEditor(guide && typeof guide.runes === 'object' ? guide.runes : null);
   setSummonerSpells(guide && guide.summonerSpells);
   setSkillOrder(guide && Array.isArray(guide.skillOrder) ? guide.skillOrder : null);
@@ -1102,22 +1173,25 @@ function selectedChampion() {
 function collectGuide() {
   const isMatchup = editorMode.value === 'matchup';
   const champion = isMatchup ? selectedChampion() : null;
-  const assignedCategories = isMatchup ? [] : selectedGenericCategoryIds();
-  const genericId = isMatchup ? '' : genericCategoryId(assignedCategories);
+  const assignedTags = isMatchup ? [] : selectedGenericTagIds();
+  const sameTagsAsEditing = editingGenericTags.length === assignedTags.length
+    && editingGenericTags.every((tag) => assignedTags.includes(tag));
+  const genericId = isMatchup ? '' : sameTagsAsEditing && editingGenericId
+    ? editingGenericId
+    : genericRiotTagId(assignedTags);
   const guide = {
     mode: editorMode.value,
     targetId: champion ? champion.id : genericId,
-    targetName: champion ? champion.name : genericCategoryName(assignedCategories),
+    targetName: champion ? champion.name : genericRiotTagName(assignedTags),
     updatedAt: document.querySelector('#form-updated').value.trim(),
     patch: document.querySelector('#form-patch').value.trim()
   };
   for (const [key] of FIELDS) guide[key] = form.elements.namedItem(key).value.trim();
-  if (isMatchup) {
-    guide.matchupRating = form.elements.namedItem('matchupRating').value;
-    guide.laneRating = form.elements.namedItem('laneRating').value;
-    guide.progress = form.elements.namedItem('progress').value.trim();
-  } else {
-    guide.categories = assignedCategories;
+  guide.matchupRating = form.elements.namedItem('matchupRating').value;
+  guide.laneRating = form.elements.namedItem('laneRating').value;
+  guide.progress = form.elements.namedItem('progress').value.trim();
+  if (!isMatchup) {
+    guide.riotTags = normalizeRiotTags(assignedTags);
   }
   guide.runes = collectRuneSelection();
   guide.summonerSpells = collectSummonerSpells();
@@ -1128,13 +1202,14 @@ function collectGuide() {
 
 function validateGuide(guide) {
   const errors = [];
-  if (!guide.targetId) errors.push(guide.mode === 'matchup' ? '対面チャンピオンを選択してください。' : '汎用対面カテゴリを1つ以上選択してください。');
+  if (guide.mode === 'matchup' && !guide.targetId) errors.push('対面チャンピオンを選択してください。');
+  if (guide.mode === 'category' && !guide.riotTags.length) errors.push('汎用対面のRiotタグを1つ以上選択してください。');
   if (!guide.updatedAt || !/^\d{4}-\d{2}-\d{2}$/.test(guide.updatedAt)) errors.push('有効な更新日を入力してください。');
   if (!guide.patch) errors.push('更新時のパッチを入力してください。');
   const buildItems = buildItemIds(guide.build);
   if (!FIELDS.some(([key]) => guide[key]) && !hasAnyRuneSelection(guide.runes) && !guide.skillOrder && !buildItems.length
       && !hasAnySummonerSpellSelection(guide.summonerSpells)
-      && !(guide.mode === 'matchup' && (guide.matchupRating || guide.laneRating || guide.progress !== ''))
+      && !(guide.matchupRating || guide.laneRating || guide.progress !== '')
       ) {
     errors.push('対策情報を1つ以上入力してください。');
   }
@@ -1214,8 +1289,8 @@ function guideExport(guide) {
   if (guide.skillOrder) content.skillOrder = guide.skillOrder;
   if (MATCHUP_RATING_OPTIONS.includes(guide.matchupRating)) content.matchupRating = guide.matchupRating;
   if (MATCHUP_RATING_OPTIONS.includes(guide.laneRating)) content.laneRating = guide.laneRating;
-  if (guide.mode === 'matchup' && normalizeProgress(guide.progress) !== null) content.progress = normalizeProgress(guide.progress);
-  if (guide.mode === 'category' && guide.categories.length) content.categories = guide.categories;
+  if (normalizeProgress(guide.progress) !== null) content.progress = normalizeProgress(guide.progress);
+  if (guide.mode === 'category' && guide.riotTags.length) content.riotTags = guide.riotTags;
   if (hasBuildItems(guide.build)) content.build = normalizeBuildSelection(guide.build);
   return {
     [guide.targetId]: content
@@ -1389,7 +1464,9 @@ async function downloadOfflineHtml() {
     showValidation(['Data Dragonのルーン・アイテム・スキル情報を読み込めません。再読み込みして確認してください。']);
     return;
   }
-  statusMessage.textContent = 'Data Dragonから画像を取得して、オフラインHTMLを作成しています…';
+  statusMessage.textContent = window.FIORA_DATA_DRAGON_ROOT
+    ? 'ローカルの画像からオフラインHTMLを作成しています…'
+    : 'Data Dragonから画像を取得して、オフラインHTMLを作成しています…';
   statusMessage.className = 'form-status';
   try {
     const targetChampion = guide.mode === 'matchup'
@@ -1459,9 +1536,24 @@ function downloadGuide() {
 
 function editMatchup() {
   if (!selectedChampionId) return;
+  editingGenericId = '';
+  editingGenericTags = [];
+  userHasEditedForm = true;
   editorMode.value = 'matchup';
   championSelect.value = selectedChampionId;
   setFormValues(matchups[selectedChampionId], 'matchup');
+  document.querySelector('#editor-heading').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function editGeneric() {
+  const profile = registeredGenericChampions().find((item) => item.id === selectedCategoryId);
+  if (!profile) return;
+  editingGenericId = profile.id;
+  editingGenericTags = [...profile.riotTags];
+  userHasEditedForm = true;
+  editorMode.value = 'category';
+  championSelect.value = '';
+  setFormValues(profile.guide, 'category', profile.id, profile.riotTags);
   document.querySelector('#editor-heading').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -1484,6 +1576,7 @@ async function loadChampions() {
       image: item.image.full
     }));
 
+    renderChampionTagOptions();
     updateChampionCount();
     if (championSelect) {
       championSelect.innerHTML = '<option value="">チャンピオンを選択</option>' + champions.map((champion) =>
@@ -1502,7 +1595,9 @@ async function loadChampions() {
     championCount.textContent = 'DATA UNAVAILABLE';
     championList.innerHTML = '<p class="no-results">チャンピオン一覧を読み込めません。</p>';
     loadError.hidden = false;
-    loadError.textContent = `Data Dragon: ${error.message}。ネットワーク接続を確認して再読み込みしてください。`;
+    loadError.textContent = window.FIORA_DATA_DRAGON_ROOT
+      ? `Data Dragon: ${error.message}。ローカルデータを更新し、アプリを再起動してください。`
+      : `Data Dragon: ${error.message}。ネットワーク接続を確認して再読み込みしてください。`;
     if (championSelect) championSelect.innerHTML = '<option value="">読み込みに失敗しました</option>';
   }
 }
@@ -1608,7 +1703,7 @@ function reportReferenceDataError(error) {
 
 function maybeInitializeEditor() {
   if (!form || editorInitialized || userHasEditedForm || !guideDataLoaded || !referenceDataLoaded || !champions.length) return;
-  const genericId = genericCategoryId(selectedGenericCategoryIds());
+  const genericId = genericRiotTagId(selectedGenericTagIds());
   const currentGuide = editorMode.value === 'matchup'
     ? matchups[championSelect.value]
     : matchups[genericId];
@@ -1646,7 +1741,6 @@ async function loadGuideData() {
   }
   categories = categoryData.categories;
   matchups = matchupData;
-  renderCategoryOptions();
   updateChampionCount();
   renderChampionList();
   guideDataLoaded = true;
@@ -1664,10 +1758,17 @@ function reportGuideLoadError(error) {
   loadError.hidden = false;
   const existing = loadError.textContent;
   loadError.textContent = `${existing ? `${existing} ` : ''}ガイドデータ: ${error.message}。ローカルサーバーから開いてください。`;
-  if (categoryCheckboxes) categoryCheckboxes.innerHTML = '<span class="category-loading">汎用対面カテゴリを読み込めません。</span>';
+  if (categoryCheckboxes) categoryCheckboxes.innerHTML = '<span class="category-loading">Riotタグを読み込めません。</span>';
 }
 
 searchInput.addEventListener('input', renderChampionList);
+championSort.addEventListener('change', renderChampionList);
+championTagFilter.addEventListener('change', renderChampionList);
+hideGenericButton.addEventListener('click', () => {
+  const hidden = hideGenericButton.getAttribute('aria-pressed') === 'true';
+  hideGenericButton.setAttribute('aria-pressed', String(!hidden));
+  renderChampionList();
+});
 championList.addEventListener('click', (event) => {
   const button = event.target.closest('[data-champion-id]');
   if (button) {
@@ -2006,23 +2107,27 @@ if (form) {
   });
   championSelect.addEventListener('change', () => {
     const id = championSelect.value;
+    editingGenericId = '';
+    editingGenericTags = [];
     setFormValues(matchups[id], 'matchup');
     setSelectedChampion(id, false);
   });
   categoryCheckboxes.addEventListener('change', () => {
-    const categoryIds = selectedGenericCategoryIds();
-    const id = genericCategoryId(categoryIds);
-    setFormValues(matchups[id], 'category', id, categoryIds);
+    updateGenericNamePreview(selectedGenericTagIds());
     userHasEditedForm = true;
   });
   editorMode.addEventListener('change', () => {
     const isMatchup = editorMode.value === 'matchup';
-    const categoryIds = selectedGenericCategoryIds();
-    const id = genericCategoryId(categoryIds);
-    setFormValues(isMatchup ? matchups[championSelect.value] : matchups[id], editorMode.value, id, categoryIds);
+    editingGenericId = '';
+    editingGenericTags = [];
+    const tagIds = selectedGenericTagIds();
+    const id = genericRiotTagId(tagIds);
+    const profile = registeredGenericChampions().find((item) => item.id === id);
+    setFormValues(isMatchup ? matchups[championSelect.value] : profile && profile.guide, editorMode.value, id, tagIds);
   });
   detail.addEventListener('click', (event) => {
-    if (event.target.closest('.edit-matchup')) editMatchup();
+    if (event.target.closest('.edit-generic')) editGeneric();
+    else if (event.target.closest('.edit-matchup')) editMatchup();
   });
   document.querySelector('#preview-button').addEventListener('click', previewGuide);
   document.querySelector('#download-button').addEventListener('click', downloadGuide);
