@@ -1779,7 +1779,7 @@ async function loadGuideData() {
   updateChampionCount();
   renderChampionList();
   guideDataLoaded = true;
-  if (!form && hasStructuredGuideData()) {
+  if (!form && champions.length && hasStructuredGuideData()) {
     loadReferenceData().catch(reportReferenceDataError);
   }
   maybeInitializeEditor();
