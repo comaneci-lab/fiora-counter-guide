@@ -50,6 +50,8 @@ h1 { margin: 0; font-size: clamp(38px, 6vw, 66px); line-height: 1.16; letter-spa
 h1 span { color: var(--accent); }
 .hero-description { max-width: 460px; margin: 19px 0 0; color: #b6c2b9; font-size: 15px; }
 .disclaimer { margin: 12px 0 0; color: var(--muted); font-size: 11px; }
+.dragon-updater { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding-top: 16px; }
+.dragon-updater span { color: var(--muted); font-size: 12px; }
 .hero-art { position: absolute; width: 320px; height: 320px; right: 3%; top: 10px; display: grid; place-items: center; opacity: .8; }
 .art-ring { position: absolute; border: 1px solid rgba(201, 238, 135, .24); border-radius: 50%; transform: rotate(-24deg); }
 .art-ring-outer { width: 265px; height: 265px; border-left-color: transparent; border-right-color: rgba(201, 238, 135, .06); }
@@ -79,6 +81,12 @@ h2 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -.025em; }
 .search-box input { min-width: 0; flex: 1; padding: 0; border: 0; outline: 0; background: transparent; color: var(--text); font-size: 12px; }
 .search-box input::placeholder { color: #748178; }
 kbd { border: 1px solid #35433a; padding: 0 5px; color: var(--muted); font-family: var(--mono); font-size: 10px; }
+.champion-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 0 14px 8px; }
+.champion-filters label { display: grid; gap: 3px; color: var(--muted); font-size: 10px; }
+.champion-filters select { min-width: 0; width: 100%; padding: 5px 7px; border: 1px solid var(--line); background: #121916; color: var(--text); font-size: 11px; }
+.hide-generic { align-self: flex-start; margin: 0 14px; padding: 4px 8px; border: 1px solid var(--line); background: #121916; color: var(--muted); font-size: 11px; cursor: pointer; }
+.hide-generic:hover, .hide-generic:focus-visible { border-color: #708857; color: var(--text); }
+.hide-generic[aria-pressed="true"] { border-color: #708857; background: var(--accent-dark); color: var(--accent); }
 .picker-toolbar { display: flex; align-items: center; justify-content: space-between; padding: 6px 16px 9px; color: #85948a; font-size: 9px; }
 .champion-list { display: flex; flex: 1; flex-direction: column; gap: 2px; padding: 0 8px 10px; overflow: visible; }
 .champion-option { width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 8px; border: 1px solid transparent; background: transparent; text-align: left; cursor: pointer; }

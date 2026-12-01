@@ -20,8 +20,11 @@ python -m PyInstaller --noconfirm --clean --onefile --name fiora_guide --paths h
   --add-data "%~dp0app.js;." --add-data "%~dp0styles.css;." ^
   helper\fiora_guide.py || exit /b 1
 
-if exist release\data rmdir /s /q release\data
-xcopy /e /i /q data release\data >nul || exit /b 1
+if not exist release\data (
+  xcopy /e /i /q data release\data >nul || exit /b 1
+) else (
+  echo 既存の release\data は保持します。
+)
 
 echo.
 echo 完成: %~dp0release\fiora_guide.exe (data フォルダも release に配置済み)

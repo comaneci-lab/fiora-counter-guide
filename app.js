@@ -1,4 +1,5 @@
 const DATA_DRAGON_ROOT = window.FIORA_DATA_DRAGON_ROOT || 'https://ddragon.leagueoflegends.com';
+const DATA_DRAGON_TOKEN = window.FIORA_DATA_DRAGON_TOKEN;
 const FIORA_ID = 'Fiora';
 const SKILL_KEYS = ['Q', 'W', 'E', 'R'];
 const SHARD_ROWS = [
@@ -84,6 +85,7 @@ const championList = document.querySelector('#champion-list');
 const searchInput = document.querySelector('#champion-search');
 const championSort = document.querySelector('#champion-sort');
 const championTagFilter = document.querySelector('#champion-tag-filter');
+const championProgressFilter = document.querySelector('#champion-progress-filter');
 const hideGenericButton = document.querySelector('#hide-generic');
 const detail = document.querySelector('#matchup-detail');
 const championSelect = document.querySelector('#form-champion');
@@ -114,6 +116,33 @@ let editorInitialized = false;
 let userHasEditedForm = false;
 let editingGenericId = '';
 let editingGenericTags = [];
+
+if (DATA_DRAGON_TOKEN) {
+  const updater = document.querySelector('#dragon-updater');
+  const button = document.querySelector('#dragon-update-button');
+  const status = document.querySelector('#dragon-update-status');
+  updater.hidden = false;
+  const updateStatus = async (start = false) => {
+    try {
+      button.disabled = true;
+      const response = await fetch(start ? '/data-dragon/update' : '/data-dragon/status', {
+        method: start ? 'POST' : 'GET',
+        headers: { 'X-Dragon-Token': DATA_DRAGON_TOKEN },
+        cache: 'no-store'
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const result = await response.json();
+      status.textContent = result.message;
+      button.disabled = result.state === 'updating';
+      if (button.disabled) setTimeout(() => updateStatus(), 2000);
+    } catch (error) {
+      button.disabled = false;
+      status.textContent = `更新状況を取得できません: ${error.message}`;
+    }
+  };
+  button.addEventListener('click', () => updateStatus(true));
+  updateStatus();
+}
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (character) => ({
@@ -160,12 +189,15 @@ function dataDragonImageError(image) {
 function visibleChampions() {
   const query = searchInput.value.trim().toLocaleLowerCase('ja');
   const selectedTag = championTagFilter.value;
+  const minimumProgress = Number(championProgressFilter.value);
   const enemies = followState && Array.isArray(followState.enemies) ? followState.enemies : [];
   const enemyIds = enemies.length ? new Set(enemies.map((enemy) => enemy.id)) : null;
   return champions.filter((champion) => {
     const guide = matchups[champion.id];
     if (enemyIds ? !enemyIds.has(champion.id) : !hasCounterGuide(guide)) return false;
     if (selectedTag && !champion.tags.includes(selectedTag)) return false;
+    const progress = normalizeProgress(guide && guide.progress);
+    if (progress === null || progress < minimumProgress) return false;
     return champion.name.toLocaleLowerCase('ja').includes(query)
       || champion.id.toLocaleLowerCase('en').includes(query)
       || champion.title.toLocaleLowerCase('ja').includes(query);
@@ -228,10 +260,13 @@ function updateGenericNamePreview(tagIds) {
 function visibleGenericCategories() {
   if (followState && Array.isArray(followState.enemies) && followState.enemies.length) return [];
   const query = searchInput.value.trim().toLocaleLowerCase('ja');
-  return registeredGenericChampions().filter((profile) =>
-    profile.name.toLocaleLowerCase('ja').includes(query)
-    || profile.id.toLocaleLowerCase('en').includes(query)
-  );
+  const minimumProgress = Number(championProgressFilter.value);
+  return registeredGenericChampions().filter((profile) => {
+    const progress = normalizeProgress(profile.guide && profile.guide.progress);
+    return progress !== null && progress >= minimumProgress
+      && (profile.name.toLocaleLowerCase('ja').includes(query)
+        || profile.id.toLocaleLowerCase('en').includes(query));
+  });
 }
 
 function normalizeGenericCategoryIds(categoryIds) {
@@ -1764,6 +1799,7 @@ function reportGuideLoadError(error) {
 searchInput.addEventListener('input', renderChampionList);
 championSort.addEventListener('change', renderChampionList);
 championTagFilter.addEventListener('change', renderChampionList);
+championProgressFilter.addEventListener('change', renderChampionList);
 hideGenericButton.addEventListener('click', () => {
   const hidden = hideGenericButton.getAttribute('aria-pressed') === 'true';
   hideGenericButton.setAttribute('aria-pressed', String(!hidden));

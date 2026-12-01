@@ -37,6 +37,11 @@
         </div>
       </section>
 
+      <section id="dragon-updater" class="dragon-updater" aria-label="Data Dragonデータ" hidden>
+        <button id="dragon-update-button" class="button button-secondary" type="button">Data Dragonを最新化</button>
+        <span id="dragon-update-status" role="status" aria-live="polite"></span>
+      </section>
+
       <section class="matchup-section" aria-labelledby="matchup-heading">
         <div class="section-heading">
           <div>
@@ -56,6 +61,39 @@
               <input id="champion-search" type="search" placeholder="チャンピオン・汎用対面を検索…" autocomplete="off">
               <kbd>/</kbd>
             </label>
+            <div class="champion-filters">
+              <label>
+                <span>並び順</span>
+                <select id="champion-sort" aria-label="チャンピオンの並び順">
+                  <option value="name">名前順</option>
+                  <option value="progress-desc" selected>進捗率が高い順</option>
+                  <option value="progress-asc">進捗率が低い順</option>
+                </select>
+              </label>
+              <label>
+                <span>Riotタグ</span>
+                <select id="champion-tag-filter" aria-label="Riotチャンピオンタグで絞り込み">
+                  <option value="">すべて</option>
+                </select>
+              </label>
+              <label>
+                <span>習熟度 (%)</span>
+                <select id="champion-progress-filter" aria-label="習熟度で絞り込み">
+                  <option value="0">0%以上</option>
+                  <option value="10">10%以上</option>
+                  <option value="20">20%以上</option>
+                  <option value="30">30%以上</option>
+                  <option value="40">40%以上</option>
+                  <option value="50" selected>50%以上</option>
+                  <option value="60">60%以上</option>
+                  <option value="70">70%以上</option>
+                  <option value="80">80%以上</option>
+                  <option value="90">90%以上</option>
+                  <option value="100">100%</option>
+                </select>
+              </label>
+            </div>
+            <button id="hide-generic" class="hide-generic" type="button" aria-pressed="false">汎用対面を非表示</button>
             <div class="picker-toolbar">
               <span>CHAMPIONS · GENERIC</span>
               <span id="picker-result-count"></span>

@@ -154,12 +154,16 @@ def load_top_hints(hints_path=DEFAULT_HINTS_PATH):
         return []
 
 
-def load_champions_by_key():
-    with urllib.request.urlopen(f'{DATA_DRAGON_ROOT}/api/versions.json', timeout=10) as response:
-        version = json.load(response)[0]
-    url = f'{DATA_DRAGON_ROOT}/cdn/{version}/data/en_US/champion.json'
-    with urllib.request.urlopen(url, timeout=10) as response:
-        data = json.load(response)['data']
+def load_champions_by_key(champions_path=None):
+    if champions_path is not None:
+        with Path(champions_path).open(encoding='utf-8') as file:
+            data = json.load(file)['data']
+    else:
+        with urllib.request.urlopen(f'{DATA_DRAGON_ROOT}/api/versions.json', timeout=10) as response:
+            version = json.load(response)[0]
+        url = f'{DATA_DRAGON_ROOT}/cdn/{version}/data/en_US/champion.json'
+        with urllib.request.urlopen(url, timeout=10) as response:
+            data = json.load(response)['data']
     return {item['key']: {'id': item['id'], 'tags': item['tags']} for item in data.values()}
 
 
@@ -195,7 +199,7 @@ def fetch_session(lockfile):
         raise
 
 
-def poll_loop(store, install_dir, hints_path=DEFAULT_HINTS_PATH):
+def poll_loop(store, install_dir, hints_path=DEFAULT_HINTS_PATH, champions_path=None):
     """install_dir が None のときは候補とクライアントのプロセスから自動検出する。"""
     top_hints = load_top_hints(hints_path)
     candidates = candidate_install_dirs(install_dir)
@@ -211,7 +215,7 @@ def poll_loop(store, install_dir, hints_path=DEFAULT_HINTS_PATH):
                 store.set(idle_state(False))
             else:
                 if champions is None:
-                    champions = load_champions_by_key()
+                    champions = load_champions_by_key(champions_path)
                 session = fetch_session(lockfile)
                 store.set(idle_state(True) if session is None else build_state(session, champions, top_hints))
         except Exception as error:  # 次回のポーリングで再試行する
@@ -256,7 +260,7 @@ def main():
     install_dir = os.environ.get('LOL_INSTALL_DIR')
     store = StateStore()
     threading.Thread(target=poll_loop, args=(store, install_dir), daemon=True).start()
-    print(f'http://{HOST}:{PORT}/state (LOL_INSTALL_DIR={install_dir or '自動検出'})', flush=True)
+    print(f"http://{HOST}:{PORT}/state (LOL_INSTALL_DIR={install_dir or '自動検出'})", flush=True)
     ThreadingHTTPServer((HOST, PORT), make_handler(store)).serve_forever()
 
 

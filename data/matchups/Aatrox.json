@@ -60,6 +60,7 @@
     ],
     "matchupRating": "やや有利",
     "laneRating": "やや不利",
+    "progress": 80,
     "build": {
       "start": [
         "1055",
