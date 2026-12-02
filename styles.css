@@ -251,6 +251,7 @@ kbd { border: 1px solid #35433a; padding: 0 5px; color: var(--muted); font-famil
 .empty-rune-pick { color: #66746a; }
 .secondary-tier-list { display: grid; gap: 6px; }
 .secondary-tier .rune-choice:disabled { cursor: not-allowed; opacity: .3; }
+.rune-pattern-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 12px; }
 .rune-description { min-height: 54px; margin-top: 12px; padding: 9px 11px; border-left: 2px solid #708857; background: rgba(17, 24, 21, .65); }
 .rune-description strong { display: block; margin-bottom: 3px; color: var(--accent); font-size: 10px; font-weight: 500; }
 .rune-description p, .rune-description > span { margin: 0; color: #b6c2b9; font-size: 10px; line-height: 1.5; }
@@ -293,11 +294,18 @@ kbd { border: 1px solid #35433a; padding: 0 5px; color: var(--muted); font-famil
 .item-search input:focus { border-color: #839b67; }
 .item-category-filters { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 10px; }
 .item-category-button { padding: 4px 8px; font-size: 9px; }
+.item-tag-label { margin: 0 0 5px; color: var(--muted); font-size: 10px; }
+#item-tag-filter { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100px, 100%), 1fr)); grid-auto-rows: 1fr; }
+#item-tag-filter .item-category-button { min-width: 0; overflow-wrap: anywhere; }
+.item-filter-options { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-bottom: 10px; }
+.item-filter-options label { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 10px; }
+.item-filter-options select { min-width: 0; max-width: 100%; padding: 5px 7px; border: 1px solid var(--line); background: #121916; color: var(--text); font-size: 11px; }
 .item-gallery { display: grid; max-height: 390px; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 6px; overflow-y: auto; padding: 2px; scrollbar-color: #445247 #17201b; scrollbar-width: thin; }
 .item-card { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 7px 4px; text-align: center; }
 .item-card.is-in-core { cursor: not-allowed; opacity: .4; }
 .item-card img { width: 38px; height: 38px; object-fit: cover; }
 .item-card span { width: 100%; overflow: hidden; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.item-card small { color: var(--muted); font-family: var(--mono); font-size: 9px; }
 .guide-build-group + .guide-build-group { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 .guide-build-group > strong { display: block; margin-bottom: 5px; color: var(--muted); font-size: 10px; font-weight: 400; }
 .playstyle-editor { display: grid; gap: 12px; margin-top: 14px; }
@@ -309,11 +317,14 @@ kbd { border: 1px solid #35433a; padding: 0 5px; color: var(--muted); font-famil
 .preview-content .guide-empty { min-height: 80px; }
 .guide-icon-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 8px; }
 .guide-rune-groups { display: flex; flex-direction: column; gap: 10px; }
+.guide-rune-or { margin: 10px 0; color: var(--accent); font-family: var(--mono); font-size: 10px; font-weight: 700; text-align: center; }
+.guide-rune-pattern-label { display: block; margin-bottom: 8px; color: var(--accent); font-size: 10px; }
 .guide-rune-groups > div > strong { color: var(--muted); font-size: 10px; font-weight: 400; }
 .guide-icon-choice { display: flex; min-width: 0; align-items: center; gap: 7px; color: #cbd6ce; font-size: 9px; }
 .guide-icon-choice img { width: 34px; height: 34px; flex: 0 0 34px; border: 1px solid #344139; object-fit: cover; }
 .guide-icon-choice > span { min-width: 0; overflow-wrap: anywhere; }
 .guide-summoner-spell-patterns { display: flex; min-width: 0; align-items: center; gap: 7px; }
+.guide-summoner-spell-pattern { min-width: 0; flex: 1 1 0; }
 .guide-summoner-spell-patterns .guide-icon-list { display: flex; min-width: 0; flex: 1 1 0; gap: 4px; }
 .guide-summoner-spell-patterns .guide-icon-choice { flex: 1 1 0; gap: 4px; font-size: 8px; }
 .guide-summoner-spell-patterns .guide-icon-choice img { width: 28px; height: 28px; flex-basis: 28px; }
@@ -326,7 +337,7 @@ kbd { border: 1px solid #35433a; padding: 0 5px; color: var(--muted); font-famil
 .guide-skill-cell { display: grid; width: 100%; height: 100%; place-items: center; color: #e5eee8; font-family: var(--mono); font-size: 9px; }
 .guide-skill-cell.is-selected { border-color: #3d86ff; background: #1769ed; color: #fff; font-weight: 700; }
 .guide-missing-item { color: var(--red); font-size: 10px; }
-.build-option-note { margin: 0 0 7px; color: #c1ccc4; font-size: 11px; white-space: pre-wrap; }
+.build-option-note { margin: 0 0 7px; color: #c1ccc4; font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .playstyle-guide-card > .playstyle-entry, .playstyle-guide-card > .playstyle-micro { margin-top: 12px; padding-left: 12px; border-left: 1px solid var(--line); }
 .playstyle-micro > .playstyle-entry { margin: 8px 0 0 10px; padding-left: 10px; border-left: 1px solid rgba(42, 55, 48, .7); }
 .playstyle-entry h5, .playstyle-micro h5 { margin: 0 0 5px; color: var(--accent); font-size: 11px; font-weight: 500; }

@@ -42,8 +42,11 @@ let primaryStyleId = '';
 let secondaryStyleId = '';
 let primaryPerkIds = Array(4).fill('');
 let secondaryTierPerkIds = Array(3).fill('');
+let pendingSecondaryPerkIds = [];
 let selectedShardIds = Array(3).fill('');
-let selectedSummonerSpellSets = [Array(2).fill('')];
+let runePatterns = [null];
+let activeRunePatternIndex = 0;
+let selectedSummonerSpellSets = [{ spells: Array(2).fill(''), note: '' }];
 let selectedBuild = {
   start: [],
   early: [],
@@ -52,6 +55,7 @@ let selectedBuild = {
 };
 let activeBuildGroup = 'core';
 let itemCategoryFilter = 'all';
+const selectedItemTags = new Set();
 const FIELDS = [
   ['macroPlan', 'マクロ'],
   ['lanePlan', 'レーン戦'],
@@ -80,6 +84,39 @@ const ITEM_FILTERS = [
   { id: 'boots', label: 'ブーツ', tags: ['Boots'] },
   { id: 'consumable', label: '消耗品', tags: ['Consumable', 'Trinket', 'Vision'] }
 ];
+const ITEM_TAG_LABELS = {
+  AbilityHaste: 'スキルヘイスト',
+  Active: '発動効果',
+  Armor: '物理防御',
+  ArmorPenetration: '物理防御貫通',
+  AttackSpeed: '攻撃速度',
+  Aura: 'オーラ',
+  Boots: 'ブーツ',
+  Consumable: '消耗品',
+  CooldownReduction: 'クールダウン短縮',
+  CriticalStrike: 'クリティカル',
+  Damage: '攻撃力',
+  GoldPer: 'ゴールド獲得',
+  Health: '体力',
+  HealthRegen: '体力自動回復',
+  Jungle: 'ジャングル',
+  Lane: 'レーン',
+  LifeSteal: 'ライフスティール',
+  MagicPenetration: '魔法防御貫通',
+  MagicResist: '魔法防御',
+  Mana: 'マナ',
+  ManaRegen: 'マナ自動回復',
+  NonbootsMovement: '移動速度（ブーツ以外）',
+  OnHit: '通常攻撃時効果',
+  Slow: 'スロウ',
+  SpellBlock: '魔法防御',
+  SpellDamage: '魔力',
+  SpellVamp: 'スペルヴァンプ',
+  Stealth: 'ステルス',
+  Tenacity: '行動妨害耐性',
+  Trinket: 'トリンケット',
+  Vision: '視界'
+};
 
 const championList = document.querySelector('#champion-list');
 const searchInput = document.querySelector('#champion-search');
@@ -89,6 +126,7 @@ const championProgressFilter = document.querySelector('#champion-progress-filter
 const hideGenericButton = document.querySelector('#hide-generic');
 const detail = document.querySelector('#matchup-detail');
 const championSelect = document.querySelector('#form-champion');
+const formChampionTagFilter = document.querySelector('#form-champion-tag-filter');
 const summonerSpellPicker = document.querySelector('#summoner-spell-picker');
 const editorMode = document.querySelector('#editor-mode');
 const categoryField = document.querySelector('#category-field');
@@ -210,6 +248,7 @@ function renderChampionTagOptions() {
   championTagFilter.innerHTML = '<option value="">すべて</option>' + championTags.map((tag) =>
     `<option value="${escapeHtml(tag)}">${escapeHtml(RIOT_TAG_LABELS[tag] || tag)}</option>`
   ).join('');
+  if (formChampionTagFilter) formChampionTagFilter.innerHTML = championTagFilter.innerHTML;
   if (categoryCheckboxes) {
     categoryCheckboxes.innerHTML = championTags.length
       ? championTags.map((tag) => `
@@ -264,9 +303,21 @@ function visibleGenericCategories() {
   return registeredGenericChampions().filter((profile) => {
     const progress = normalizeProgress(profile.guide && profile.guide.progress);
     return progress !== null && progress >= minimumProgress
+      && (!championTagFilter.value || profile.riotTags.includes(championTagFilter.value))
       && (profile.name.toLocaleLowerCase('ja').includes(query)
         || profile.id.toLocaleLowerCase('en').includes(query));
   });
+}
+
+function renderFormChampionOptions(selectedId = championSelect.value) {
+  const tag = formChampionTagFilter.value;
+  championSelect.innerHTML = '<option value="">チャンピオンを選択</option>' + champions
+    .filter((champion) => !tag || champion.tags.includes(tag) || champion.id === selectedId)
+    .map((champion) => {
+      const outsideFilter = tag && !champion.tags.includes(tag);
+      return `<option value="${escapeHtml(champion.id)}">${escapeHtml(champion.name)}${outsideFilter ? '（選択中）' : ''}</option>`;
+    }).join('');
+  championSelect.value = selectedId;
 }
 
 function normalizeGenericCategoryIds(categoryIds) {
@@ -413,8 +464,8 @@ function runeChoiceButton(rune, path, slotIndex, selectedId, disabled) {
   `;
 }
 
-function runeDescriptionText(rune) {
-  const markup = String(rune.longDesc || rune.shortDesc || '').replace(/<[^>]*>/g, ' ');
+function descriptionText(description) {
+  const markup = String(description || '').replace(/<[^>]*>/g, ' ');
   const decoder = document.createElement('textarea');
   decoder.innerHTML = markup;
   return decoder.value.replace(/\s+/g, ' ').trim();
@@ -427,7 +478,7 @@ function renderRuneDescription(rune) {
     container.innerHTML = '<span>ルーンにカーソルを合わせるか、選択すると説明が表示されます。</span>';
     return;
   }
-  const description = runeDescriptionText(rune);
+  const description = descriptionText(rune.longDesc || rune.shortDesc);
   container.innerHTML = `
     <strong>${escapeHtml(rune.name)}</strong>
     <p>${escapeHtml(description || '説明はありません。')}</p>
@@ -519,16 +570,20 @@ function renderSummonerSpellEditor() {
   }
   summonerSpellPicker.innerHTML = `
     <div class="summoner-spell-patterns">
-      ${selectedSummonerSpellSets.map((spellSet, patternIndex) => `
+      ${selectedSummonerSpellSets.map((pattern, patternIndex) => `
         ${patternIndex ? '<div class="summoner-spell-or">OR</div>' : ''}
         <section class="summoner-spell-pattern">
           <div class="summoner-spell-pattern-heading">
-            <span>パターン ${patternIndex + 1} · ${spellSet.filter(Boolean).length} / 2 選択中</span>
+            <span>パターン ${patternIndex + 1} · ${pattern.spells.filter(Boolean).length} / 2 選択中</span>
             ${patternIndex ? `<button class="summoner-spell-remove" type="button" data-remove-summoner-pattern="${patternIndex}">このパターンを削除</button>` : ''}
           </div>
+          <label class="field build-option-note-field">
+            <span>このサモナースペルパターンを選ぶ条件・メモ</span>
+            <textarea data-summoner-spell-note="${patternIndex}" rows="2" maxlength="240" placeholder="例: テレポートが必要な場合">${escapeHtml(pattern.note)}</textarea>
+          </label>
           <div class="summoner-spell-choices">
             ${summonerSpells.map((spell) => {
-              const selected = spellSet.includes(String(spell.key));
+              const selected = pattern.spells.includes(String(spell.key));
               return `
                 <button class="summoner-spell-choice${selected ? ' is-selected' : ''}" type="button"
                   data-summoner-spell-pattern="${patternIndex}" data-summoner-spell-id="${escapeHtml(spell.key)}"
@@ -546,13 +601,41 @@ function renderSummonerSpellEditor() {
   `;
 }
 
+function normalizeRunePatterns(runes) {
+  if (Array.isArray(runes)) return runes;
+  return runes && typeof runes === 'object' ? [runes] : [];
+}
+
+function renderRunePatternPicker() {
+  document.querySelector('#rune-pattern-picker').innerHTML = runePatterns.map((_, index) => `
+    ${index ? '<span class="summoner-spell-or">OR</span>' : ''}
+    <button class="build-group-button${index === activeRunePatternIndex ? ' is-selected' : ''}" type="button"
+      data-rune-pattern="${index}" aria-pressed="${index === activeRunePatternIndex}">パターン ${index + 1}</button>
+  `).join('') + `
+    <button class="summoner-spell-add" type="button" data-add-rune-pattern>＋ ORパターンを追加</button>
+    ${runePatterns.length > 1
+      ? `<button class="summoner-spell-remove" type="button" data-remove-rune-pattern>パターン ${activeRunePatternIndex + 1}を削除</button>`
+      : ''}
+  `;
+}
+
+function setRunePatterns(runes) {
+  runePatterns = normalizeRunePatterns(runes).slice();
+  if (!runePatterns.length) runePatterns = [null];
+  activeRunePatternIndex = 0;
+  renderRunePatternPicker();
+  renderRuneEditor(runePatterns[0]);
+}
+
 function renderRuneEditor(runes) {
+  document.querySelector('#rune-pattern-note').value = runes && typeof runes.note === 'string' ? runes.note : '';
   primaryStyleId = runes && runes.primaryStyleId ? String(runes.primaryStyleId) : '';
   secondaryStyleId = runes && runes.secondaryStyleId ? String(runes.secondaryStyleId) : '';
   primaryPerkIds = runes && Array.isArray(runes.primaryPerkIds)
     ? Array.from({ length: 4 }, (_, index) => String(runes.primaryPerkIds[index] || ''))
     : Array(4).fill('');
   secondaryTierPerkIds = Array(3).fill('');
+  pendingSecondaryPerkIds = [];
   if (runes && Array.isArray(runes.secondaryPerkIds)) {
     const style = selectedStyle('secondary');
     if (style) {
@@ -560,6 +643,8 @@ function renderRuneEditor(runes) {
         const tierIndex = style.slots.slice(1).findIndex((slot) => slot.runes.some((rune) => rune.id === Number(id)));
         if (tierIndex >= 0) secondaryTierPerkIds[tierIndex] = String(id);
       }
+    } else {
+      pendingSecondaryPerkIds = [...runes.secondaryPerkIds];
     }
   }
   selectedShardIds = runes && Array.isArray(runes.shardIds)
@@ -575,25 +660,36 @@ function renderRuneEditor(runes) {
 
 function normalizeSummonerSpellSets(spellSets) {
   if (!Array.isArray(spellSets) || !spellSets.length) return [];
-  const normalized = spellSets.every((spell) => !Array.isArray(spell)) ? [spellSets] : spellSets.filter(Array.isArray);
-  return normalized.map((spellSet) => spellSet.slice(0, 2).map((id) => id == null ? '' : String(id)));
+  const normalized = spellSets.every((spell) => spell == null || typeof spell !== 'object') ? [spellSets] : spellSets;
+  return normalized.map((pattern) => {
+    const spells = Array.isArray(pattern) ? pattern : Array.isArray(pattern?.spells) ? pattern.spells : [];
+    return {
+      spells: spells.slice(0, 2).map((id) => id == null ? '' : String(id)),
+      note: pattern && typeof pattern.note === 'string' ? pattern.note : ''
+    };
+  });
 }
 
 function setSummonerSpells(spellSets) {
-  selectedSummonerSpellSets = normalizeSummonerSpellSets(spellSets).map((spellSet) =>
-    Array.from({ length: 2 }, (_, index) => {
-      const id = spellSet[index] || '';
-      return summonerSpellById.has(String(id)) ? String(id) : '';
-    })
-  );
-  if (!selectedSummonerSpellSets.length) selectedSummonerSpellSets = [Array(2).fill('')];
+  selectedSummonerSpellSets = normalizeSummonerSpellSets(spellSets).map((pattern) => ({
+    spells: Array.from({ length: 2 }, (_, index) => {
+      const id = pattern.spells[index] || '';
+      return !summonerSpellById.size || summonerSpellById.has(String(id)) ? String(id) : '';
+    }),
+    note: pattern.note
+  }));
+  if (!selectedSummonerSpellSets.length) selectedSummonerSpellSets = [{ spells: Array(2).fill(''), note: '' }];
   renderSummonerSpellEditor();
 }
 
 function collectSummonerSpells() {
-  return selectedSummonerSpellSets
-    .map((spellSet) => spellSet.filter(Boolean).map(Number))
-    .filter((spellSet) => spellSet.length);
+  const patterns = selectedSummonerSpellSets.map((pattern) => ({
+    spells: pattern.spells.filter(Boolean).map(Number),
+    note: pattern.note.trim()
+  })).filter((pattern) => pattern.spells.length || pattern.note);
+  return patterns.some((pattern) => pattern.note)
+    ? patterns.map((pattern) => pattern.note ? pattern : { spells: pattern.spells })
+    : patterns.map((pattern) => pattern.spells);
 }
 
 function emptyBuildSelection() {
@@ -727,12 +823,54 @@ function renderItemFilters() {
   `).join('');
 }
 
+function renderItemTagOptions() {
+  const tags = Array.from(new Set(items.flatMap((item) => item.tags || [])))
+    .sort((a, b) => (ITEM_TAG_LABELS[a] || a).localeCompare(ITEM_TAG_LABELS[b] || b, 'ja') || a.localeCompare(b, 'en'));
+  document.querySelector('#item-tag-filter').innerHTML =
+    '<button class="item-category-button" type="button" data-clear-item-tags>タグを解除</button>' + tags.map((tag) => {
+      const label = ITEM_TAG_LABELS[tag] || tag;
+      const duplicateLabel = tags.some((other) => other !== tag && (ITEM_TAG_LABELS[other] || other) === label);
+      return `<button class="item-category-button${selectedItemTags.has(tag) ? ' is-selected' : ''}" type="button"
+        data-item-tag="${escapeHtml(tag)}" aria-pressed="${selectedItemTags.has(tag)}" title="${escapeHtml(tag)}">
+        ${escapeHtml(label)}${duplicateLabel ? ` (${escapeHtml(tag)})` : ''}
+      </button>`;
+    }).join('');
+}
+
+function renderItemDescription(item) {
+  const container = document.querySelector('#item-description');
+  if (!item) {
+    container.innerHTML = '<span>アイテムにカーソルを合わせるか、選択すると説明が表示されます。</span>';
+    return;
+  }
+  const description = descriptionText(item.description);
+  container.innerHTML = `
+    <strong>${escapeHtml(item.name)}</strong>
+    <p>${escapeHtml(description || '説明はありません。')}</p>
+  `;
+}
+
 function renderItemGallery() {
   const query = document.querySelector('#item-search').value.trim().toLocaleLowerCase('ja');
+  const tags = Array.from(selectedItemTags);
+  const sortOrder = document.querySelector('#item-sort').value;
   const activeItems = buildGroupItems(activeBuildGroup);
   const filtered = items.filter((item) => itemMatchesCategory(item, itemCategoryFilter)
+    && tags.every((tag) => (item.tags || []).includes(tag))
     && (!query || item.name.toLocaleLowerCase('ja').includes(query)
       || item.id.includes(query) || (item.tags || []).some((tag) => tag.toLocaleLowerCase('ja').includes(query))));
+  filtered.sort((a, b) => {
+    if (sortOrder !== 'name') {
+      const priceA = a.gold?.total;
+      const priceB = b.gold?.total;
+      if (!Number.isFinite(priceA) && Number.isFinite(priceB)) return 1;
+      if (!Number.isFinite(priceB) && Number.isFinite(priceA)) return -1;
+      if (Number.isFinite(priceA) && Number.isFinite(priceB) && priceA !== priceB) {
+        return (priceA - priceB) * (sortOrder === 'price-asc' ? 1 : -1);
+      }
+    }
+    return a.name.localeCompare(b.name, 'ja') || Number(a.id) - Number(b.id);
+  });
   const gallery = document.querySelector('#item-gallery');
   if (!filtered.length) {
     gallery.innerHTML = '<p class="selection-loading">該当するアイテムがありません。</p>';
@@ -744,9 +882,10 @@ function renderItemGallery() {
     return `
       <button class="item-card${selected ? ' is-selected' : ''}${includedInCore ? ' is-in-core' : ''}" type="button"
         data-item-id="${escapeHtml(item.id)}" aria-pressed="${selected}" ${includedInCore ? 'disabled' : ''}
-        title="${escapeHtml(item.name)}${includedInCore ? ' · コアに含まれています' : item.gold?.total ? ` · ${item.gold.total}G` : ''}">
+        title="${escapeHtml(item.name)}${includedInCore ? ' · コアに含まれています' : ''}">
         <img src="${escapeHtml(itemImage(item))}" alt="" loading="lazy" data-image-label="${escapeHtml(item.name)}">
         <span>${escapeHtml(item.name)}</span>
+        <small>${Number.isFinite(item.gold?.total) ? `${item.gold.total}G` : '価格不明'}</small>
       </button>
     `;
   }).join('');
@@ -760,6 +899,7 @@ function renderBuildEditor(build) {
   renderSelectedBuild();
   renderItemFilters();
   renderItemGallery();
+  renderItemDescription(null);
 }
 
 function maximumBasicSkillRank(level) {
@@ -824,6 +964,7 @@ function setSkillOrder(order) {
 }
 
 function hasAnyRuneSelection(runes) {
+  if (Array.isArray(runes)) return runes.some(hasAnyRuneSelection);
   return Boolean(runes && (
     runes.primaryStyleId || runes.secondaryStyleId
     || (Array.isArray(runes.primaryPerkIds) && runes.primaryPerkIds.some(Boolean))
@@ -833,17 +974,26 @@ function hasAnyRuneSelection(runes) {
 }
 
 function hasAnySummonerSpellSelection(spellIds) {
-  return normalizeSummonerSpellSets(spellIds).some((spellSet) => spellSet.some(Boolean));
+  return normalizeSummonerSpellSets(spellIds).some((pattern) => pattern.spells.some(Boolean) || pattern.note.trim());
 }
 
 function collectRuneSelection() {
-  return {
+  const selection = {
     primaryStyleId: Number(primaryStyleId) || '',
     primaryPerkIds: primaryPerkIds.map((id) => Number(id) || ''),
     secondaryStyleId: Number(secondaryStyleId) || '',
-    secondaryPerkIds: secondaryTierPerkIds.filter(Boolean).map((id) => Number(id)),
+    secondaryPerkIds: (pendingSecondaryPerkIds.length ? pendingSecondaryPerkIds : secondaryTierPerkIds.filter(Boolean))
+      .map((id) => Number(id)),
     shardIds: selectedShardIds.map((id) => Number(id) || '')
   };
+  const note = document.querySelector('#rune-pattern-note').value.trim();
+  if (note) selection.note = note;
+  return selection;
+}
+
+function collectRunePatterns() {
+  runePatterns[activeRunePatternIndex] = collectRuneSelection();
+  return runePatterns.length === 1 ? runePatterns[0] : [...runePatterns];
 }
 
 function collectSkillOrder() {
@@ -876,7 +1026,22 @@ function renderRuneGuide(runes) {
   if (typeof runes === 'string') {
     return `<article class="guide-card"><h4>ルーン・シャード</h4><p>${escapeHtml(runes)}</p></article>`;
   }
-  if (!runes || typeof runes !== 'object') return '';
+  const patterns = normalizeRunePatterns(runes).filter(hasAnyRuneSelection);
+  if (!patterns.length) return '';
+  return `<article class="guide-card structured-guide-card">
+    <h4>ルーン・シャード</h4>
+    ${patterns.map((pattern, index) => `
+      ${index ? '<div class="guide-rune-or">OR</div>' : ''}
+      <div class="guide-rune-pattern">
+        ${patterns.length > 1 ? `<strong class="guide-rune-pattern-label">パターン ${index + 1}</strong>` : ''}
+        ${pattern.note ? `<p class="build-option-note">${escapeHtml(pattern.note)}</p>` : ''}
+        ${renderRunePattern(pattern)}
+      </div>
+    `).join('')}
+  </article>`;
+}
+
+function renderRunePattern(runes) {
   const primaryStyle = runeStyles.find((style) => style.id === Number(runes.primaryStyleId));
   const secondaryStyle = runeStyles.find((style) => style.id === Number(runes.secondaryStyleId));
   const primary = Array.isArray(runes.primaryPerkIds) ? runes.primaryPerkIds : [];
@@ -895,31 +1060,31 @@ function renderRuneGuide(runes) {
     `;
   }).join('');
   return `
-    <article class="guide-card structured-guide-card">
-      <h4>ルーン・シャード</h4>
-      <div class="guide-rune-groups">
-        ${primaryMarkup ? `<div><strong>メイン · ${escapeHtml(primaryStyle ? primaryStyle.name : '')}</strong><div class="guide-icon-list">${primaryMarkup}</div></div>` : ''}
-        ${secondaryMarkup ? `<div><strong>サブ · ${escapeHtml(secondaryStyle ? secondaryStyle.name : '')}</strong><div class="guide-icon-list">${secondaryMarkup}</div></div>` : ''}
-        ${shardMarkup ? `<div><strong>シャード</strong><div class="guide-icon-list">${shardMarkup}</div></div>` : ''}
-      </div>
-    </article>
+    <div class="guide-rune-groups">
+      ${primaryMarkup ? `<div><strong>メイン · ${escapeHtml(primaryStyle ? primaryStyle.name : '')}</strong><div class="guide-icon-list">${primaryMarkup}</div></div>` : ''}
+      ${secondaryMarkup ? `<div><strong>サブ · ${escapeHtml(secondaryStyle ? secondaryStyle.name : '')}</strong><div class="guide-icon-list">${secondaryMarkup}</div></div>` : ''}
+      ${shardMarkup ? `<div><strong>シャード</strong><div class="guide-icon-list">${shardMarkup}</div></div>` : ''}
+    </div>
   `;
 }
 
 function renderSummonerSpellGuide(spellIds) {
   const spellSets = normalizeSummonerSpellSets(spellIds)
-    .map((spellSet) => spellSet.map((id) => summonerSpellById.get(String(id))).filter(Boolean))
-    .filter((spellSet) => spellSet.length);
+    .map((pattern) => ({ ...pattern, spells: pattern.spells.map((id) => summonerSpellById.get(String(id))).filter(Boolean) }))
+    .filter((pattern) => pattern.spells.length);
   if (!spellSets.length) return '';
-  const patterns = spellSets.map((spellSet, patternIndex) => {
-    const choices = spellSet.map((spell) => `
+  const patterns = spellSets.map((pattern, patternIndex) => {
+    const choices = pattern.spells.map((spell) => `
         <span class="guide-icon-choice">
           <img src="${escapeHtml(summonerSpellImage(spell))}" alt="" data-image-label="${escapeHtml(spell.name)}">
           <span>${escapeHtml(spell.name)}</span>
         </span>
       `).join('');
     return `${patternIndex ? '<div class="guide-summoner-spell-or">OR</div>' : ''}
-      <div class="guide-icon-list">${choices}</div>`;
+      <div class="guide-summoner-spell-pattern">
+        ${pattern.note ? `<p class="build-option-note">${escapeHtml(pattern.note)}</p>` : ''}
+        <div class="guide-icon-list">${choices}</div>
+      </div>`;
   }).join('');
   return `<article class="guide-card"><h4>サモナースペル</h4><div class="guide-summoner-spell-patterns">${patterns}</div></article>`;
 }
@@ -1163,6 +1328,7 @@ function updateEditorMode() {
   if (!form) return;
   const isMatchup = editorMode.value === 'matchup';
   championField.hidden = !isMatchup;
+  document.querySelector('#form-champion-tag-field').hidden = !isMatchup;
   categoryField.hidden = isMatchup;
   document.querySelector('#matchup-rating-fields').hidden = !isMatchup;
   championSelect.required = isMatchup;
@@ -1189,7 +1355,7 @@ function setFormValues(guide, mode, targetId, selectedGenericTags) {
     input.checked = genericTags.includes(input.value);
   }
   updateGenericNamePreview(genericTags);
-  renderRuneEditor(guide && typeof guide.runes === 'object' ? guide.runes : null);
+  setRunePatterns(guide && guide.runes);
   setSummonerSpells(guide && guide.summonerSpells);
   setSkillOrder(guide && Array.isArray(guide.skillOrder) ? guide.skillOrder : null);
   renderBuildEditor(guide ? guide.build : null);
@@ -1228,7 +1394,7 @@ function collectGuide() {
   if (!isMatchup) {
     guide.riotTags = normalizeRiotTags(assignedTags);
   }
-  guide.runes = collectRuneSelection();
+  guide.runes = collectRunePatterns();
   guide.summonerSpells = collectSummonerSpells();
   guide.skillOrder = collectSkillOrder();
   guide.build = collectBuild();
@@ -1257,29 +1423,36 @@ function validateGuide(guide) {
   if (guide.progress && (!/^\d{1,3}$/.test(guide.progress) || Number(guide.progress) > 100)) {
     errors.push('対策進捗は0〜100の整数で入力してください。');
   }
-  const spellSets = normalizeSummonerSpellSets(guide.summonerSpells).filter((spellSet) => spellSet.some(Boolean));
-  if (spellSets.some((spellSet) => spellSet.length !== 2
-      || new Set(spellSet).size !== 2
-      || spellSet.some((id) => !summonerSpellById.has(String(id))))) {
+  const spellSets = normalizeSummonerSpellSets(guide.summonerSpells).filter((pattern) => pattern.spells.some(Boolean) || pattern.note.trim());
+  if (spellSets.some((pattern) => pattern.spells.length !== 2
+      || new Set(pattern.spells).size !== 2
+      || pattern.spells.some((id) => !summonerSpellById.has(String(id))))) {
     errors.push('サモナースペルは異なる2つを選択してください。');
   }
-  if (hasAnyRuneSelection(guide.runes)) {
-    const primaryStyle = runeStyles.find((style) => style.id === Number(guide.runes.primaryStyleId));
-    const secondaryStyle = runeStyles.find((style) => style.id === Number(guide.runes.secondaryStyleId));
-    const primaryIsComplete = primaryStyle && guide.runes.primaryPerkIds.length === primaryStyle.slots.length
-      && guide.runes.primaryPerkIds.every((id, index) => primaryStyle.slots[index].runes.some((rune) => rune.id === Number(id)));
+  const runeSets = normalizeRunePatterns(guide.runes);
+  runeSets.forEach((runes, index) => {
+    if (runeSets.length === 1 && !hasAnyRuneSelection(runes)
+        && !(typeof runes?.note === 'string' && runes.note.trim())) return;
+    const primaryIds = Array.isArray(runes?.primaryPerkIds) ? runes.primaryPerkIds : [];
+    const secondaryIds = Array.isArray(runes?.secondaryPerkIds) ? runes.secondaryPerkIds : [];
+    const shardIds = Array.isArray(runes?.shardIds) ? runes.shardIds : [];
+    const primaryStyle = runeStyles.find((style) => style.id === Number(runes?.primaryStyleId));
+    const secondaryStyle = runeStyles.find((style) => style.id === Number(runes?.secondaryStyleId));
+    const primaryIsComplete = primaryStyle && primaryIds.length === primaryStyle.slots.length
+      && primaryIds.every((id, slotIndex) => primaryStyle.slots[slotIndex].runes.some((rune) => rune.id === Number(id)));
     const secondarySlots = secondaryStyle ? secondaryStyle.slots.slice(1) : [];
-    const secondaryIsComplete = secondaryStyle && guide.runes.secondaryPerkIds.length === 2
-      && guide.runes.secondaryPerkIds.every((id) => secondarySlots.some((slot) => slot.runes.some((rune) => rune.id === Number(id))))
-      && new Set(guide.runes.secondaryPerkIds.map((id) =>
+    const secondaryIsComplete = secondaryStyle && secondaryIds.length === 2
+      && secondaryIds.every((id) => secondarySlots.some((slot) => slot.runes.some((rune) => rune.id === Number(id))))
+      && new Set(secondaryIds.map((id) =>
         secondarySlots.findIndex((slot) => slot.runes.some((rune) => rune.id === Number(id)))
       )).size === 2;
     if (!primaryIsComplete || !secondaryIsComplete || !primaryStyle || !secondaryStyle
-        || primaryStyle.id === secondaryStyle.id || guide.runes.shardIds.length !== 3
-        || guide.runes.shardIds.some((id, index) => !SHARD_ROWS[index].choices.some((shard) => shard.id === Number(id)))) {
-      errors.push('ルーンはメイン4つ、異なる段からサブ2つ、各段のシャード1つを選択してください。');
+        || primaryStyle.id === secondaryStyle.id || shardIds.length !== 3
+        || shardIds.some((id, shardIndex) => !SHARD_ROWS[shardIndex].choices.some((shard) => shard.id === Number(id)))) {
+      const label = runeSets.length > 1 ? `ルーンのパターン${index + 1}は` : 'ルーンは';
+      errors.push(`${label}メイン4つ、異なる段からサブ2つ、各段のシャード1つを選択してください。`);
     }
-  }
+  });
   if (guide.skillOrder) {
     if (guide.skillOrder.length !== 18 || guide.skillOrder.some((skill) => !SKILL_KEYS.includes(skill))) {
       errors.push('スキルオーダーはLv1〜Lv18をすべて選択してください。');
@@ -1345,19 +1518,20 @@ function downloadTextFile(filename, content, type) {
 }
 
 function runeAssetsForGuide(guide, addAsset) {
-  if (!guide.runes || typeof guide.runes !== 'object') return;
-  for (const styleId of [guide.runes.primaryStyleId, guide.runes.secondaryStyleId]) {
-    const style = runeStyles.find((item) => item.id === Number(styleId));
-    if (style) addAsset(runeImage(style), style.name);
+  for (const runes of normalizeRunePatterns(guide.runes).filter(hasAnyRuneSelection)) {
+    for (const styleId of [runes.primaryStyleId, runes.secondaryStyleId]) {
+      const style = runeStyles.find((item) => item.id === Number(styleId));
+      if (style) addAsset(runeImage(style), style.name);
+    }
+    for (const id of [...(runes.primaryPerkIds || []), ...(runes.secondaryPerkIds || [])]) {
+      const rune = runeById.get(String(id));
+      if (rune) addAsset(runeImage(rune), rune.name);
+    }
+    (runes.shardIds || []).forEach((id, index) => {
+      const shard = SHARD_ROWS[index]?.choices.find((item) => item.id === Number(id));
+      if (shard) addAsset(shardImage(shard), shard.name);
+    });
   }
-  for (const id of [...(guide.runes.primaryPerkIds || []), ...(guide.runes.secondaryPerkIds || [])]) {
-    const rune = runeById.get(String(id));
-    if (rune) addAsset(runeImage(rune), rune.name);
-  }
-  (guide.runes.shardIds || []).forEach((id, index) => {
-    const shard = SHARD_ROWS[index]?.choices.find((item) => item.id === Number(id));
-    if (shard) addAsset(shardImage(shard), shard.name);
-  });
 }
 
 function offlineImage(url, label, assets, className) {
@@ -1372,26 +1546,34 @@ function renderOfflineGuide(guide, assets) {
   const championCard = opponent
     ? offlineImage(championImage(opponent), opponent.name, assets, 'portrait')
     : `<span class="generic-mark" aria-hidden="true">汎</span>`;
-  const spellSets = normalizeSummonerSpellSets(guide.summonerSpells).filter((spellSet) => spellSet.some(Boolean));
+  const spellSets = normalizeSummonerSpellSets(guide.summonerSpells).filter((pattern) => pattern.spells.some(Boolean));
   const summonerSpellMarkup = spellSets.length
     ? `<section><h2>サモナースペル</h2><div class="offline-summoner-spell-patterns">
-      ${spellSets.map((spellSet, patternIndex) => `
+      ${spellSets.map((pattern, patternIndex) => `
         ${patternIndex ? '<div class="offline-summoner-spell-or">OR</div>' : ''}
-        <div class="icon-list">${spellSet.map((id) => {
+        <div class="offline-summoner-spell-pattern">
+        ${pattern.note ? `<p class="pattern-note">${escapeHtml(pattern.note)}</p>` : ''}
+        <div class="icon-list">${pattern.spells.map((id) => {
           const spell = summonerSpellById.get(String(id));
           return spell ? `<figure>${offlineImage(summonerSpellImage(spell), spell.name, assets)}<figcaption>${escapeHtml(spell.name)}</figcaption></figure>` : '';
         }).join('')}</div>
+        </div>
       `).join('')}
     </div></section>`
     : '';
-  const runeMarkup = guide.runes && typeof guide.runes === 'object'
+  const runeSets = normalizeRunePatterns(guide.runes).filter(hasAnyRuneSelection);
+  const runeMarkup = runeSets.length
     ? `<section><h2>ルーン・シャード</h2>
-        <div class="rune-path">${runeChoiceMarkupOffline(guide.runes.primaryStyleId, guide.runes.primaryPerkIds, assets, true)}</div>
-        <div class="rune-path">${runeChoiceMarkupOffline(guide.runes.secondaryStyleId, guide.runes.secondaryPerkIds, assets, true)}</div>
-        <div class="icon-list">${(guide.runes.shardIds || []).map((id, index) => {
-          const shard = SHARD_ROWS[index]?.choices.find((item) => item.id === Number(id));
-          return shard ? `<figure>${offlineImage(shardImage(shard), shard.name, assets)}<figcaption>${escapeHtml(shard.name)}</figcaption></figure>` : '';
-        }).join('')}</div>
+        ${runeSets.map((runes, patternIndex) => `${patternIndex ? '<div class="offline-rune-or">OR</div>' : ''}<div class="rune-pattern">
+          ${runeSets.length > 1 ? `<h3>パターン ${patternIndex + 1}</h3>` : ''}
+          ${runes.note ? `<p class="pattern-note">${escapeHtml(runes.note)}</p>` : ''}
+          <div class="rune-path">${runeChoiceMarkupOffline(runes.primaryStyleId, runes.primaryPerkIds, assets, true)}</div>
+          <div class="rune-path">${runeChoiceMarkupOffline(runes.secondaryStyleId, runes.secondaryPerkIds, assets, true)}</div>
+          <div class="icon-list">${(runes.shardIds || []).map((id, index) => {
+            const shard = SHARD_ROWS[index]?.choices.find((item) => item.id === Number(id));
+            return shard ? `<figure>${offlineImage(shardImage(shard), shard.name, assets)}<figcaption>${escapeHtml(shard.name)}</figcaption></figure>` : '';
+          }).join('')}</div>
+        </div>`).join('')}
       </section>`
     : '';
   const skillMarkup = guide.skillOrder
@@ -1437,6 +1619,7 @@ h1{margin:0;font-size:24px}small{color:#8d9c93}section{margin-top:20px;padding:1
 h2{margin:0 0 12px;color:#c9ee87;font-size:16px}p{white-space:pre-wrap;margin:0}
 .build-group{margin-top:14px}.build-group h3{margin:0 0 7px;color:#aab8ad;font-size:13px;font-weight:500}
 .build-group+.build-group{padding-top:10px;border-top:1px solid #2a3730}
+.rune-pattern h3{margin:0;color:#aab8ad;font-size:13px;font-weight:500}.pattern-note{margin:6px 0;color:#c1ccc4;font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere}.offline-rune-or{text-align:center;margin:10px 0;color:#c9ee87;font-weight:700}
 .playstyle-guide-card>.playstyle-entry,.playstyle-guide-card>.playstyle-micro{margin:12px 0 0;padding:0 0 0 12px;border:0;border-left:1px solid #2a3730;background:none}
 .playstyle-micro>.playstyle-entry{margin:8px 0 0 10px;padding:0 0 0 10px;border:0;border-left:1px solid #2a3730;background:none}
 .playstyle-entry h5,.playstyle-micro h5{margin:0 0 5px;color:#c9ee87;font-size:12px;font-weight:500}
@@ -1444,7 +1627,7 @@ h2{margin:0 0 12px;color:#c9ee87;font-size:16px}p{white-space:pre-wrap;margin:0}
 .playstyle-guide-card{margin:0;padding:18px;border:1px solid #2a3730;background:#171f1b}
 .playstyle-guide-card>h4{margin:0 0 12px;color:#c9ee87;font-size:16px}
 .portrait{width:64px;height:64px;object-fit:cover}.icon-list,.rune-path{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:10px;margin:10px 0}
-.offline-summoner-spell-patterns{display:flex;align-items:center;gap:8px}.offline-summoner-spell-patterns .icon-list{display:flex;flex:1;gap:4px;margin:0}.offline-summoner-spell-patterns figure{min-width:0;flex:1;gap:4px;padding:2px;border:0}.offline-summoner-spell-patterns figure img{width:28px;height:28px;flex:0 0 28px}.offline-summoner-spell-patterns figcaption{font-size:8px;overflow-wrap:anywhere}.offline-summoner-spell-or{flex:0 0 auto;color:#c9ee87;font-weight:700}
+.offline-summoner-spell-patterns{display:flex;align-items:center;gap:8px}.offline-summoner-spell-pattern{min-width:0;flex:1}.offline-summoner-spell-patterns .icon-list{display:flex;gap:4px;margin:0}.offline-summoner-spell-patterns figure{min-width:0;flex:1;gap:4px;padding:2px;border:0}.offline-summoner-spell-patterns figure img{width:28px;height:28px;flex:0 0 28px}.offline-summoner-spell-patterns figcaption{font-size:8px;overflow-wrap:anywhere}.offline-summoner-spell-or{flex:0 0 auto;color:#c9ee87;font-weight:700}
 figure{display:flex;align-items:center;gap:8px;margin:0;padding:7px;border:1px solid #2a3730}
 figure img,.guide-icon{width:40px;height:40px;object-fit:cover}figcaption{font-size:12px}
 .skill-order-scroll{overflow-x:auto}.skill-order-table{width:100%;min-width:620px;border-collapse:separate;border-spacing:2px;table-layout:fixed}
@@ -1514,7 +1697,7 @@ async function downloadOfflineHtml() {
     if (guide.mode === 'matchup' && !targetChampion) throw new Error('チャンピオン画像情報が見つかりません。');
     if (targetChampion) addAsset(championImage(targetChampion), targetChampion.name);
     fioraSpells.forEach((spell, index) => addAsset(skillImage(spell), `Fiora ${SKILL_KEYS[index]}`));
-    normalizeSummonerSpellSets(guide.summonerSpells).flat().forEach((id) => {
+    normalizeSummonerSpellSets(guide.summonerSpells).flatMap((pattern) => pattern.spells).forEach((id) => {
       const spell = summonerSpellById.get(String(id));
       if (!spell) throw new Error(`サモナースペル ${id} の画像情報がありません。`);
       addAsset(summonerSpellImage(spell), spell.name);
@@ -1575,6 +1758,7 @@ function editMatchup() {
   editingGenericTags = [];
   userHasEditedForm = true;
   editorMode.value = 'matchup';
+  renderFormChampionOptions(selectedChampionId);
   championSelect.value = selectedChampionId;
   setFormValues(matchups[selectedChampionId], 'matchup');
   document.querySelector('#editor-heading').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -1614,9 +1798,7 @@ async function loadChampions() {
     renderChampionTagOptions();
     updateChampionCount();
     if (championSelect) {
-      championSelect.innerHTML = '<option value="">チャンピオンを選択</option>' + champions.map((champion) =>
-        `<option value="${escapeHtml(champion.id)}">${escapeHtml(champion.name)}</option>`
-      ).join('');
+      renderFormChampionOptions();
       championSelect.disabled = false;
       document.querySelector('#form-patch').placeholder = `例: ${patchVersion}`;
       document.querySelector('#form-patch').value = patchVersion;
@@ -1718,6 +1900,8 @@ async function loadReferenceDataInternal() {
   fioraSpells = fioraDetails.spells;
   referenceDataLoaded = true;
   if (form) {
+    renderItemTagOptions();
+    renderRunePatternPicker();
     renderRuneEditor(collectRuneSelection());
     renderSummonerSpellEditor();
     setSkillOrder(skillOrderValues);
@@ -1952,6 +2136,26 @@ if (form) {
   form.addEventListener('change', () => {
     userHasEditedForm = true;
   });
+  document.querySelector('#rune-pattern-picker').addEventListener('click', (event) => {
+    const add = event.target.closest('[data-add-rune-pattern]');
+    const remove = event.target.closest('[data-remove-rune-pattern]');
+    const pattern = event.target.closest('[data-rune-pattern]');
+    if (!add && !remove && !pattern) return;
+    runePatterns[activeRunePatternIndex] = collectRuneSelection();
+    if (add) {
+      runePatterns.push(null);
+      activeRunePatternIndex = runePatterns.length - 1;
+      userHasEditedForm = true;
+    } else if (remove) {
+      runePatterns.splice(activeRunePatternIndex, 1);
+      activeRunePatternIndex = Math.min(activeRunePatternIndex, runePatterns.length - 1);
+      userHasEditedForm = true;
+    } else {
+      activeRunePatternIndex = Number(pattern.dataset.runePattern);
+    }
+    renderRunePatternPicker();
+    renderRuneEditor(runePatterns[activeRunePatternIndex]);
+  });
   document.querySelector('#primary-style-picker').addEventListener('click', (event) => {
     const button = event.target.closest('[data-style-path="primary"]');
     if (!button || button.disabled) return;
@@ -1967,6 +2171,7 @@ if (form) {
     if (!button || button.disabled) return;
     secondaryStyleId = button.dataset.styleId;
     secondaryTierPerkIds = Array(3).fill('');
+    pendingSecondaryPerkIds = [];
     userHasEditedForm = true;
     renderStylePickers();
     renderSecondaryRuneSlots();
@@ -2012,7 +2217,7 @@ if (form) {
   summonerSpellPicker.addEventListener('click', (event) => {
     const addPatternButton = event.target.closest('[data-add-summoner-pattern]');
     if (addPatternButton) {
-      selectedSummonerSpellSets.push(Array(2).fill(''));
+      selectedSummonerSpellSets.push({ spells: Array(2).fill(''), note: '' });
       userHasEditedForm = true;
       renderSummonerSpellEditor();
       return;
@@ -2027,8 +2232,9 @@ if (form) {
     const button = event.target.closest('[data-summoner-spell-id]');
     if (!button) return;
     const id = button.dataset.summonerSpellId;
-    const spellSet = selectedSummonerSpellSets[Number(button.dataset.summonerSpellPattern)];
-    if (!spellSet) return;
+    const pattern = selectedSummonerSpellSets[Number(button.dataset.summonerSpellPattern)];
+    if (!pattern) return;
+    const spellSet = pattern.spells;
     const selectedIndex = spellSet.indexOf(id);
     if (selectedIndex >= 0) spellSet[selectedIndex] = '';
     else {
@@ -2042,6 +2248,12 @@ if (form) {
     }
     userHasEditedForm = true;
     renderSummonerSpellEditor();
+  });
+  summonerSpellPicker.addEventListener('input', (event) => {
+    const input = event.target.closest('[data-summoner-spell-note]');
+    if (!input) return;
+    selectedSummonerSpellSets[Number(input.dataset.summonerSpellNote)].note = input.value;
+    userHasEditedForm = true;
   });
   document.querySelector('#item-category-filters').addEventListener('click', (event) => {
     const button = event.target.closest('[data-item-category]');
@@ -2066,10 +2278,40 @@ if (form) {
     userHasEditedForm = true;
   });
   document.querySelector('#item-search').addEventListener('input', renderItemGallery);
+  document.querySelector('#item-tag-filter').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-item-tag], [data-clear-item-tags]');
+    if (!button) return;
+    if (button.hasAttribute('data-clear-item-tags')) selectedItemTags.clear();
+    else {
+      const tag = button.dataset.itemTag;
+      if (selectedItemTags.has(tag)) selectedItemTags.delete(tag);
+      else selectedItemTags.add(tag);
+    }
+    document.querySelectorAll('#item-tag-filter [data-item-tag]').forEach((tagButton) => {
+      const selected = selectedItemTags.has(tagButton.dataset.itemTag);
+      tagButton.classList.toggle('is-selected', selected);
+      tagButton.setAttribute('aria-pressed', String(selected));
+    });
+    renderItemGallery();
+  });
+  document.querySelector('#item-sort').addEventListener('change', renderItemGallery);
+  for (const [containerId, selector, idField] of [
+    ['item-gallery', '[data-item-id]', 'itemId'],
+    ['build-selected', '[data-remove-item-id]', 'removeItemId']
+  ]) {
+    const container = document.querySelector(`#${containerId}`);
+    const showDescription = (event) => {
+      const button = event.target.closest(selector);
+      if (button) renderItemDescription(itemById.get(button.dataset[idField]));
+    };
+    container.addEventListener('pointerover', showDescription);
+    container.addEventListener('focusin', showDescription);
+  }
   document.querySelector('#item-gallery').addEventListener('click', (event) => {
     const button = event.target.closest('[data-item-id]');
     if (!button) return;
     const itemId = button.dataset.itemId;
+    renderItemDescription(itemById.get(itemId));
     const activeItems = buildGroupItems(activeBuildGroup);
     if (activeItems.includes(itemId)) {
       activeItems.splice(activeItems.indexOf(itemId), 1);
@@ -2117,6 +2359,7 @@ if (form) {
   document.querySelector('#build-selected').addEventListener('click', (event) => {
     const button = event.target.closest('[data-remove-item-id]');
     if (!button) return;
+    renderItemDescription(itemById.get(button.dataset.removeItemId));
     const groupItems = buildGroupItems(button.dataset.removeBuildGroup);
     const index = groupItems.indexOf(button.dataset.removeItemId);
     if (index >= 0) groupItems.splice(index, 1);
@@ -2143,11 +2386,13 @@ if (form) {
   });
   championSelect.addEventListener('change', () => {
     const id = championSelect.value;
+    renderFormChampionOptions(id);
     editingGenericId = '';
     editingGenericTags = [];
     setFormValues(matchups[id], 'matchup');
     setSelectedChampion(id, false);
   });
+  formChampionTagFilter.addEventListener('change', () => renderFormChampionOptions());
   categoryCheckboxes.addEventListener('change', () => {
     updateGenericNamePreview(selectedGenericTagIds());
     userHasEditedForm = true;

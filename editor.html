@@ -135,6 +135,12 @@
                 <option value="category">Riotタグ別の汎用対面</option>
               </select>
             </label>
+            <label id="form-champion-tag-field" class="field">
+              <span>チャンピオンのRiotタグ</span>
+              <select id="form-champion-tag-filter" aria-label="編集するチャンピオンをRiotタグで絞り込み">
+                <option value="">すべて</option>
+              </select>
+            </label>
             <label class="field">
               <span>対面チャンピオン <b>*</b></span>
               <select id="form-champion" name="championId" required disabled>
@@ -202,6 +208,11 @@
 
           <fieldset class="selection-fieldset">
             <legend>ルーン・シャード <span>メイン4つ · サブ2つ · シャード各段1つ</span></legend>
+            <div id="rune-pattern-picker" class="rune-pattern-picker" role="group" aria-label="ルーン・シャードのパターン"></div>
+            <label class="field build-option-note-field">
+              <span>このルーンパターンを選ぶ条件・メモ</span>
+              <textarea id="rune-pattern-note" rows="2" maxlength="240" placeholder="例: 相手がタンクの場合"></textarea>
+            </label>
             <div class="rune-paths">
               <section class="selection-group">
                 <h3>メインパス</h3>
@@ -249,7 +260,23 @@
               <span id="item-result-count" class="count-label"></span>
             </div>
             <div id="item-category-filters" class="item-category-filters" role="group" aria-label="アイテムカテゴリ"></div>
+            <p class="item-tag-label" id="item-tag-label">アイテムタグ（複数選択可・すべてに一致）</p>
+            <div id="item-tag-filter" class="item-category-filters" role="group" aria-labelledby="item-tag-label">
+              <span class="selection-loading">アイテムタグを読み込み中…</span>
+            </div>
+            <div class="item-filter-options">
+              <label>並び順
+                <select id="item-sort" aria-label="アイテムの並び順">
+                  <option value="price-desc">価格が高い順</option>
+                  <option value="price-asc">価格が低い順</option>
+                  <option value="name">名前順</option>
+                </select>
+              </label>
+            </div>
             <div id="item-gallery" class="item-gallery" aria-live="polite"></div>
+            <div id="item-description" class="rune-description" aria-live="polite">
+              <span>アイテムにカーソルを合わせるか、選択すると説明が表示されます。</span>
+            </div>
           </fieldset>
 
           <div class="form-subheading">
