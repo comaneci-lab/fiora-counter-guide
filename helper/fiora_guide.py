@@ -212,7 +212,7 @@ def run_server(args):
         return 1
 
     dragon_generation = None
-    champions_path = None
+    champions_path = data_dir / 'web-dragon'
     dragon_updater = None
     if frozen():
         cache_dir = data_dir / 'data-dragon'

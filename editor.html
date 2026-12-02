@@ -6,7 +6,6 @@
     <meta name="theme-color" content="#111714">
     <meta name="description" content="Fiora使いのための、対面別レーン対策ガイド。">
     <title>Fiora Counter Guide · Local Editor</title>
-    <link rel="preconnect" href="https://ddragon.leagueoflegends.com">
     <link rel="stylesheet" href="./styles.css">
     <script src="./data/guide-data.js"></script>
     <script src="./app.js" defer></script>
@@ -243,7 +242,7 @@
             </div>
           </fieldset>
 
-          <fieldset class="selection-fieldset">
+          <fieldset class="selection-fieldset build-fieldset">
             <legend>ビルド <span>スタートアイテム→序盤アイテム→コアアイテムの順</span></legend>
             <div id="build-group-picker" class="build-group-picker" role="group" aria-label="ビルドのアイテム分類"></div>
             <p class="build-editor-note">スタート・序盤アイテムは各6個まで設定できます。コアは必須で、各オプションはコアに追加する候補です（コアと合わせて6個まで、最大3パターン）。</p>
@@ -259,9 +258,9 @@
               </label>
               <span id="item-result-count" class="count-label"></span>
             </div>
-            <div id="item-category-filters" class="item-category-filters" role="group" aria-label="アイテムカテゴリ"></div>
+            <div id="item-category-filters" class="item-category-filters" role="group" aria-label="アイテムカテゴリ" tabindex="0"></div>
             <p class="item-tag-label" id="item-tag-label">アイテムタグ（複数選択可・すべてに一致）</p>
-            <div id="item-tag-filter" class="item-category-filters" role="group" aria-labelledby="item-tag-label">
+            <div id="item-tag-filter" class="item-category-filters" role="group" aria-labelledby="item-tag-label" tabindex="0">
               <span class="selection-loading">アイテムタグを読み込み中…</span>
             </div>
             <div class="item-filter-options">

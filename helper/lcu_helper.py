@@ -21,7 +21,7 @@ HOST = '127.0.0.1'
 PORT = int(os.environ.get('HELPER_PORT', '8001'))
 POLL_SECONDS = 1.0
 DEFAULT_INSTALL_DIR = r'C:\Riot Games\League of Legends'
-DATA_DRAGON_ROOT = 'https://ddragon.leagueoflegends.com'
+DEFAULT_WEB_DRAGON_PATH = Path(__file__).resolve().parent.parent / 'data' / 'web-dragon'
 DEFAULT_HINTS_PATH = Path(__file__).resolve().parent.parent / 'data' / 'top-hints.json'
 PROCESS_CHECK_SECONDS = 15
 TOP_HINT_SCORE = 2
@@ -155,15 +155,15 @@ def load_top_hints(hints_path=DEFAULT_HINTS_PATH):
 
 
 def load_champions_by_key(champions_path=None):
-    if champions_path is not None:
-        with Path(champions_path).open(encoding='utf-8') as file:
-            data = json.load(file)['data']
-    else:
-        with urllib.request.urlopen(f'{DATA_DRAGON_ROOT}/api/versions.json', timeout=10) as response:
-            version = json.load(response)[0]
-        url = f'{DATA_DRAGON_ROOT}/cdn/{version}/data/en_US/champion.json'
-        with urllib.request.urlopen(url, timeout=10) as response:
-            data = json.load(response)['data']
+    if champions_path is None or Path(champions_path).is_dir():
+        root = DEFAULT_WEB_DRAGON_PATH if champions_path is None else Path(champions_path)
+        versions = json.loads((root / 'api' / 'versions.json').read_text(encoding='utf-8'))
+        version = versions[0]
+        if not isinstance(version, str) or not re.fullmatch(r'\d+\.\d+\.\d+', version):
+            raise ValueError('Web用Data Dragonのバージョンが不正です')
+        champions_path = root / 'cdn' / version / 'data' / 'ja_JP' / 'champion.json'
+    with Path(champions_path).open(encoding='utf-8') as file:
+        data = json.load(file)['data']
     return {item['key']: {'id': item['id'], 'tags': item['tags']} for item in data.values()}
 
 

@@ -1,4 +1,5 @@
-const DATA_DRAGON_ROOT = window.FIORA_DATA_DRAGON_ROOT || 'https://ddragon.leagueoflegends.com';
+const DATA_DRAGON_ROOT = window.FIORA_DATA_DRAGON_ROOT || './data/web-dragon';
+const USE_FILE_REFERENCE_DATA = location.protocol === 'file:' && !window.FIORA_DATA_DRAGON_ROOT;
 const DATA_DRAGON_TOKEN = window.FIORA_DATA_DRAGON_TOKEN;
 const FIORA_ID = 'Fiora';
 const SKILL_KEYS = ['Q', 'W', 'E', 'R'];
@@ -117,6 +118,18 @@ const ITEM_TAG_LABELS = {
   Trinket: 'トリンケット',
   Vision: '視界'
 };
+const ITEM_TAG_SHORT_LABELS = {
+  CooldownReduction: 'CD短縮',
+  LifeSteal: 'ライフ吸収',
+  MagicResist: '魔防 (MR)',
+  NonbootsMovement: '移動速度・靴外',
+  SpellBlock: '魔防 (SB)',
+  SpellVamp: 'スペル吸収'
+};
+const ITEM_TAG_PRIORITY = new Map([
+  'Damage', 'SpellDamage', 'AttackSpeed', 'AbilityHaste', 'Armor',
+  'MagicResist', 'SpellBlock', 'Health', 'Mana', 'Boots', 'Consumable'
+].map((tag, index) => [tag, index]));
 
 const championList = document.querySelector('#champion-list');
 const searchInput = document.querySelector('#champion-search');
@@ -221,7 +234,7 @@ function dataDragonImageError(image) {
   loadError.hidden = false;
   loadError.textContent = window.FIORA_DATA_DRAGON_ROOT
     ? `${label}の画像を読み込めませんでした。ローカルデータを更新し、アプリを再起動してください。`
-    : `${label}の画像を読み込めませんでした。Data Dragonへの接続と画像ファイルを確認してください。`;
+    : `${label}の画像を読み込めませんでした。Web用Data Dragonの画像ファイルを確認してください。`;
 }
 
 function visibleChampions() {
@@ -825,14 +838,20 @@ function renderItemFilters() {
 
 function renderItemTagOptions() {
   const tags = Array.from(new Set(items.flatMap((item) => item.tags || [])))
-    .sort((a, b) => (ITEM_TAG_LABELS[a] || a).localeCompare(ITEM_TAG_LABELS[b] || b, 'ja') || a.localeCompare(b, 'en'));
-  document.querySelector('#item-tag-filter').innerHTML =
+    .sort((a, b) => (ITEM_TAG_PRIORITY.get(a) ?? ITEM_TAG_PRIORITY.size) - (ITEM_TAG_PRIORITY.get(b) ?? ITEM_TAG_PRIORITY.size)
+      || (ITEM_TAG_LABELS[a] || a).localeCompare(ITEM_TAG_LABELS[b] || b, 'ja') || a.localeCompare(b, 'en'));
+  const container = document.querySelector('#item-tag-filter');
+  container.closest('fieldset').style.setProperty('--item-filter-columns', Math.ceil((tags.length + 1) / 3));
+  container.innerHTML =
     '<button class="item-category-button" type="button" data-clear-item-tags>タグを解除</button>' + tags.map((tag) => {
       const label = ITEM_TAG_LABELS[tag] || tag;
       const duplicateLabel = tags.some((other) => other !== tag && (ITEM_TAG_LABELS[other] || other) === label);
+      const shortLabel = ITEM_TAG_SHORT_LABELS[tag] || `${label}${duplicateLabel ? ` (${tag})` : ''}`;
+      const fullLabel = `${label} (${tag})`;
       return `<button class="item-category-button${selectedItemTags.has(tag) ? ' is-selected' : ''}" type="button"
-        data-item-tag="${escapeHtml(tag)}" aria-pressed="${selectedItemTags.has(tag)}" title="${escapeHtml(tag)}">
-        ${escapeHtml(label)}${duplicateLabel ? ` (${escapeHtml(tag)})` : ''}
+        data-item-tag="${escapeHtml(tag)}" aria-pressed="${selectedItemTags.has(tag)}"
+        aria-label="${escapeHtml(fullLabel)}" title="${escapeHtml(fullLabel)}">
+        ${escapeHtml(shortLabel)}
       </button>`;
     }).join('');
 }
@@ -1682,9 +1701,11 @@ async function downloadOfflineHtml() {
     showValidation(['Data Dragonのルーン・アイテム・スキル情報を読み込めません。再読み込みして確認してください。']);
     return;
   }
-  statusMessage.textContent = window.FIORA_DATA_DRAGON_ROOT
-    ? 'ローカルの画像からオフラインHTMLを作成しています…'
-    : 'Data Dragonから画像を取得して、オフラインHTMLを作成しています…';
+  if (location.protocol === 'file:') {
+    showValidation(['画像入りHTMLの書き出しにはローカルHTTPサーバーから編集画面を開いてください。']);
+    return;
+  }
+  statusMessage.textContent = 'ローカルの画像からオフラインHTMLを作成しています…';
   statusMessage.className = 'form-status';
   try {
     const targetChampion = guide.mode === 'matchup'
@@ -1776,17 +1797,40 @@ function editGeneric() {
   document.querySelector('#editor-heading').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
+function loadFileReferenceData() {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = `${DATA_DRAGON_ROOT}/reference-data.js`;
+    script.onload = () => {
+      if (!window.FIORA_REFERENCE_DATA) {
+        reject(new Error('Web用Data Dragonデータの形式が正しくありません。'));
+      } else {
+        resolve(window.FIORA_REFERENCE_DATA);
+      }
+    };
+    script.onerror = () => reject(new Error('Web用Data Dragonデータを読み込めません。'));
+    document.head.appendChild(script);
+  });
+}
+
 async function loadChampions() {
   try {
-    const versionsResponse = await fetch(`${DATA_DRAGON_ROOT}/api/versions.json`);
-    if (!versionsResponse.ok) throw new Error(`バージョン取得に失敗しました (${versionsResponse.status})`);
-    const versions = await versionsResponse.json();
-    patchVersion = versions[0];
+    let payload;
+    if (USE_FILE_REFERENCE_DATA) {
+      const reference = await loadFileReferenceData();
+      patchVersion = reference.version;
+      payload = reference.champions;
+    } else {
+      const versionsResponse = await fetch(`${DATA_DRAGON_ROOT}/api/versions.json`);
+      if (!versionsResponse.ok) throw new Error(`バージョン取得に失敗しました (${versionsResponse.status})`);
+      const versions = await versionsResponse.json();
+      patchVersion = versions[0];
+      if (!patchVersion) throw new Error('Data Dragonのパッチ情報が空です。');
+      const championResponse = await fetch(`${DATA_DRAGON_ROOT}/cdn/${encodeURIComponent(patchVersion)}/data/ja_JP/champion.json`);
+      if (!championResponse.ok) throw new Error(`チャンピオン一覧の取得に失敗しました (${championResponse.status})`);
+      payload = await championResponse.json();
+    }
     if (!patchVersion) throw new Error('Data Dragonのパッチ情報が空です。');
-
-    const championResponse = await fetch(`${DATA_DRAGON_ROOT}/cdn/${encodeURIComponent(patchVersion)}/data/ja_JP/champion.json`);
-    if (!championResponse.ok) throw new Error(`チャンピオン一覧の取得に失敗しました (${championResponse.status})`);
-    const payload = await championResponse.json();
     champions = Object.values(payload.data).sort((a, b) => a.name.localeCompare(b.name, 'ja')).map((item) => ({
       id: item.id,
       name: item.name,
@@ -1814,7 +1858,7 @@ async function loadChampions() {
     loadError.hidden = false;
     loadError.textContent = window.FIORA_DATA_DRAGON_ROOT
       ? `Data Dragon: ${error.message}。ローカルデータを更新し、アプリを再起動してください。`
-      : `Data Dragon: ${error.message}。ネットワーク接続を確認して再読み込みしてください。`;
+      : `Data Dragon: ${error.message}。Web用ローカルデータを確認して再読み込みしてください。`;
     if (championSelect) championSelect.innerHTML = '<option value="">読み込みに失敗しました</option>';
   }
 }
@@ -1842,27 +1886,25 @@ function loadReferenceData() {
 }
 
 async function loadReferenceDataInternal() {
-  const base = `${DATA_DRAGON_ROOT}/cdn/${encodeURIComponent(patchVersion)}/data/ja_JP`;
-  const [runesResponse, itemsResponse, fioraResponse, summonerSpellsResponse] = await Promise.all([
-    fetch(`${base}/runesReforged.json`),
-    fetch(`${base}/item.json`),
-    fetch(`${base}/champion/${encodeURIComponent(FIORA_ID)}.json`),
-    fetch(`${base}/summoner.json`)
-  ]);
-  for (const [label, response] of [
-    ['ルーン', runesResponse],
-    ['アイテム', itemsResponse],
-    ['Fioraのスキル', fioraResponse],
-    ['サモナースペル', summonerSpellsResponse]
-  ]) {
-    if (!response.ok) throw new Error(`${label}データの取得に失敗しました (HTTP ${response.status})`);
+  let runesPayload, itemsPayload, fioraPayload, summonerSpellsPayload;
+  if (USE_FILE_REFERENCE_DATA) {
+    ({ runes: runesPayload, items: itemsPayload, fiora: fioraPayload,
+      summonerSpells: summonerSpellsPayload } = window.FIORA_REFERENCE_DATA);
+  } else {
+    const base = `${DATA_DRAGON_ROOT}/cdn/${encodeURIComponent(patchVersion)}/data/ja_JP`;
+    const responses = await Promise.all([
+      fetch(`${base}/runesReforged.json`),
+      fetch(`${base}/item.json`),
+      fetch(`${base}/champion/${encodeURIComponent(FIORA_ID)}.json`),
+      fetch(`${base}/summoner.json`)
+    ]);
+    for (const [index, label] of ['ルーン', 'アイテム', 'Fioraのスキル', 'サモナースペル'].entries()) {
+      if (!responses[index].ok) throw new Error(`${label}データの取得に失敗しました (HTTP ${responses[index].status})`);
+    }
+    [runesPayload, itemsPayload, fioraPayload, summonerSpellsPayload] = await Promise.all(
+      responses.map((response) => response.json())
+    );
   }
-  const [runesPayload, itemsPayload, fioraPayload, summonerSpellsPayload] = await Promise.all([
-    runesResponse.json(),
-    itemsResponse.json(),
-    fioraResponse.json(),
-    summonerSpellsResponse.json()
-  ]);
   if (!Array.isArray(runesPayload) || !itemsPayload.data || !fioraPayload.data?.[FIORA_ID]
       || !summonerSpellsPayload.data) {
     throw new Error('Data Dragonのルーン・アイテム・スキルJSONの形式が正しくありません。');
